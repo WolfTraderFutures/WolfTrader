@@ -18,7 +18,7 @@ function homeFor(req){
  let h=html.toString();
  if(!req.wtAdmin)h=h.replace(/<a href="\/admin"[^>]*>Admin<\/a>/g,'');
  if(!req.wtBradley)h=h.replace(/<a class="tool" href="\/bradley">[\s\S]*?<\/a>/g,'');
- if(req.wtCharts)h=h.replace('<div class="tools">','<div class="tools"><a class="tool" href="/historical"><h2>Historical Report</h2><p>Seasonality analysis and printable research reports</p></a>');
+ if(req.wtCharts)h=h.replace('<div class="tools">','<div class="tools"><a class="tool" href="/historical"><div class="preview" aria-hidden="true"><svg viewBox="0 0 500 110" preserveAspectRatio="none"><path d="M0 83 L35 75 L65 80 L95 55 L125 62 L155 43 L185 58 L215 69 L245 46 L275 51 L305 30 L335 40 L365 20 L395 35 L425 24 L455 32 L500 9 L500 110 L0 110 Z" fill="#eabc67" opacity=".10"/><path d="M0 83 L35 75 L65 80 L95 55 L125 62 L155 43 L185 58 L215 69 L245 46 L275 51 L305 30 L335 40 L365 20 L395 35 L425 24 L455 32 L500 9" stroke="#eabc67" stroke-width="2.5" stroke-linejoin="round" fill="none" vector-effect="non-scaling-stroke"/></svg></div><h3>Historical Report</h3><p>Seasonality analysis and printable research reports.</p><span class="open">Open Historical Report <span aria-hidden="true">→</span></span></a>');
  if(!req.wtCharts)h=h.replace(/<a class="tool" href="\/charts">[\s\S]*?<\/a>/g,'');
  if(!req.wtBradley&&!req.wtCharts)h=h.replace('<div class="tools">','<div class="tools"><p>No research tools assigned yet.</p>');
  return h;
