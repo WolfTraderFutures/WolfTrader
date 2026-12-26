@@ -5,13 +5,20 @@ const password=process.env.ACCESS_PASSWORD;
 if(!password||password.length<12){console.error("Set ACCESS_PASSWORD to a private password with at least 12 characters.");process.exit(1);}
 const accounts=require("./accounts.js");
 const market=require("./market-data.js");
+const historical=fs.readFileSync(path.join(__dirname,"historical.html"));
 const charts=fs.readFileSync(path.join(__dirname,"charts.html"));
 const html=fs.readFileSync(path.join(__dirname,"index.html"));
 const bradley=fs.readFileSync(path.join(__dirname,"bradley.html"));
+function branded(html){
+ const tag='<div style="padding:8px 16px"><img src="/wolftrader_logo.png" alt="Wolf Trader Futures" style="width:160px;max-width:100%;height:auto;display:block"></div>';
+ return html.toString().replace(/<body\b[^>]*>/i,m=>m+tag);
+}
+const brandLogo=fs.readFileSync(path.join(__dirname,"wolftrader_logo.png"));
 function homeFor(req){
  let h=html.toString();
  if(!req.wtAdmin)h=h.replace(/<a href="\/admin"[^>]*>Admin<\/a>/g,'');
  if(!req.wtBradley)h=h.replace(/<a class="tool" href="\/bradley">[\s\S]*?<\/a>/g,'');
+ if(req.wtCharts)h=h.replace('<div class="tools">','<div class="tools"><a class="tool" href="/historical"><h2>Historical Report</h2><p>Seasonality analysis and printable research reports</p></a>');
  if(!req.wtCharts)h=h.replace(/<a class="tool" href="\/charts">[\s\S]*?<\/a>/g,'');
  if(!req.wtBradley&&!req.wtCharts)h=h.replace('<div class="tools">','<div class="tools"><p>No research tools assigned yet.</p>');
  return h;
@@ -39,10 +46,11 @@ let running=0;
 const server=http.createServer(async(req,res)=>{
  res.setHeader("Cache-Control","no-store");res.setHeader("X-Content-Type-Options","nosniff");res.setHeader("X-Frame-Options","DENY");res.setHeader("Referrer-Policy","no-referrer");
  const url=new URL(req.url,"http://localhost").pathname;
+ if(req.method==="GET"&&url==="/wolftrader_logo.png"){res.writeHead(200,{"Content-Type":"image/png"});return res.end(brandLogo);}
  if(req.method==="GET"&&url==="/health")return send(res,200,{ok:true});
  try{if(!await accounts.handle(req,res,url))return;}catch(e){console.error("Account request failed",e.code||"request error");if(!res.headersSent)return send(res,400,{error:"Account request could not be completed."});return res.end();}
- if(req.method==="GET"&&(url==="/"||url==="/index.html"||url==="/bradley"||url==="/bradley.html"||url==="/charts"||url==="/charts.html")){
-  res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"});return res.end(url==="/bradley"||url==="/bradley.html"?bradley:(url==="/charts"||url==="/charts.html")?charts:homeFor(req));
+ if(req.method==="GET"&&(url==="/"||url==="/index.html"||url==="/bradley"||url==="/bradley.html"||url==="/charts"||url==="/charts.html"||url==="/historical"||url==="/historical.html")){
+  res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"});if(url==="/historical"||url==="/historical.html")return res.end(historical);return res.end(branded(url==="/bradley"||url==="/bradley.html"?bradley:(url==="/charts"||url==="/charts.html")?charts:homeFor(req)));
  }
  if(req.method==="GET"&&url==="/api/candles"){
   if(req.headers["sec-fetch-site"]==="cross-site")return send(res,403,{error:"Cross-site request denied."});
