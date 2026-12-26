@@ -6,6 +6,7 @@ if(!password||password.length<12){console.error("Set ACCESS_PASSWORD to a privat
 const hash=s=>crypto.createHash("sha256").update(s).digest();
 const expected=hash("wolftrader:"+password);
 const html=fs.readFileSync(path.join(__dirname,"index.html"));
+const bradley=fs.readFileSync(path.join(__dirname,"bradley.html"));
 const DAY=86400000;
 function date(s){
  if(typeof s!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(s))throw Error("Invalid date.");
@@ -34,8 +35,8 @@ const server=http.createServer(async(req,res)=>{
  if(!auth.startsWith("Basic ")||!crypto.timingSafeEqual(hash(Buffer.from(auth.slice(6),"base64").toString()),expected)){
   res.setHeader("WWW-Authenticate",'Basic realm="Wolf Trader", charset="UTF-8"');return send(res,401,{error:"Sign in required."});
  }
- if(req.method==="GET"&&(url==="/"||url==="/index.html")){
-  res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"});return res.end(html);
+ if(req.method==="GET"&&(url==="/"||url==="/index.html"||url==="/bradley"||url==="/bradley.html")){
+  res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"});return res.end(url==="/bradley"||url==="/bradley.html"?bradley:html);
  }
  if(req.method!=="POST"||!["/api/calculate","/api/day"].includes(url))return send(res,404,{error:"Not found."});
  if(req.headers["sec-fetch-site"]==="cross-site")return send(res,403,{error:"Cross-site request denied."});
