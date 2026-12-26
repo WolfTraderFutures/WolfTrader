@@ -4,9 +4,18 @@ const {scoreDay,detectTurns}=require("./engine.js");
 const password=process.env.ACCESS_PASSWORD;
 if(!password||password.length<12){console.error("Set ACCESS_PASSWORD to a private password with at least 12 characters.");process.exit(1);}
 const accounts=require("./accounts.js");
+const market=require("./market-data.js");
+const charts=fs.readFileSync(path.join(__dirname,"charts.html"));
 const html=fs.readFileSync(path.join(__dirname,"index.html"));
 const bradley=fs.readFileSync(path.join(__dirname,"bradley.html"));
-function homeFor(req){let h=html.toString();if(!req.wtAdmin)h=h.replace(/<a href="\/admin"[^>]*>Admin<\/a>/g,'');if(!req.wtBradley)h=h.replace(/<a class="tool" href="\/bradley">[\s\S]*?<\/a>/g,'<p>No research tools assigned yet.</p>');return h;}
+function homeFor(req){
+ let h=html.toString();
+ if(!req.wtAdmin)h=h.replace(/<a href="\/admin"[^>]*>Admin<\/a>/g,'');
+ if(!req.wtBradley)h=h.replace(/<a class="tool" href="\/bradley">[\s\S]*?<\/a>/g,'');
+ if(!req.wtCharts)h=h.replace(/<a class="tool" href="\/charts">[\s\S]*?<\/a>/g,'');
+ if(!req.wtBradley&&!req.wtCharts)h=h.replace('<div class="tools">','<div class="tools"><p>No research tools assigned yet.</p>');
+ return h;
+}
 const DAY=86400000;
 function date(s){
  if(typeof s!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(s))throw Error("Invalid date.");
@@ -32,8 +41,14 @@ const server=http.createServer(async(req,res)=>{
  const url=new URL(req.url,"http://localhost").pathname;
  if(req.method==="GET"&&url==="/health")return send(res,200,{ok:true});
  try{if(!await accounts.handle(req,res,url))return;}catch(e){console.error("Account request failed",e.code||"request error");if(!res.headersSent)return send(res,400,{error:"Account request could not be completed."});return res.end();}
- if(req.method==="GET"&&(url==="/"||url==="/index.html"||url==="/bradley"||url==="/bradley.html")){
-  res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"});return res.end(url==="/bradley"||url==="/bradley.html"?bradley:homeFor(req));
+ if(req.method==="GET"&&(url==="/"||url==="/index.html"||url==="/bradley"||url==="/bradley.html"||url==="/charts"||url==="/charts.html")){
+  res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"});return res.end(url==="/bradley"||url==="/bradley.html"?bradley:(url==="/charts"||url==="/charts.html")?charts:homeFor(req));
+ }
+ if(req.method==="GET"&&url==="/api/candles"){
+  if(req.headers["sec-fetch-site"]==="cross-site")return send(res,403,{error:"Cross-site request denied."});
+  const q=new URL(req.url,"http://localhost").searchParams;
+  try{return send(res,200,await market.candles(q.get("symbol"),q.get("interval")));}
+  catch(e){const status=e.status||502;return send(res,status,{error:e.name==="TimeoutError"||e.name==="AbortError"?"Market data request timed out.":status===502?"Market data unavailable. Check provider access and retry.":e.message});}
  }
  if(req.method!=="POST"||!["/api/calculate","/api/day"].includes(url))return send(res,404,{error:"Not found."});
  if(req.headers["sec-fetch-site"]==="cross-site")return send(res,403,{error:"Cross-site request denied."});
