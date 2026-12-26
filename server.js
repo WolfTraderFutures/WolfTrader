@@ -1,0 +1,55 @@
+"use strict";
+const http=require("node:http"), fs=require("node:fs"), path=require("node:path"), crypto=require("node:crypto");
+const {scoreDay,detectTurns}=require("./engine.js");
+const password=process.env.ACCESS_PASSWORD;
+if(!password||password.length<12){console.error("Set ACCESS_PASSWORD to a private password with at least 12 characters.");process.exit(1);}
+const hash=s=>crypto.createHash("sha256").update(s).digest();
+const expected=hash("wolftrader:"+password);
+const html=fs.readFileSync(path.join(__dirname,"index.html"));
+const DAY=86400000;
+function date(s){
+ if(typeof s!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(s))throw Error("Invalid date.");
+ const t=Date.parse(s+"T12:00:00Z");
+ if(!Number.isFinite(t)||new Date(t).toISOString().slice(0,10)!==s||s<"1900-01-01"||s>"2050-12-31")throw Error("Choose dates from 1900 through 2050.");
+ return t;
+}
+function settings(s){
+ const ok=(v,a,b)=>typeof v==="number"&&Number.isFinite(v)&&v>=a&&v<=b;
+ if(!s||typeof s.includeDecl!=="boolean"||!["longWeight","midWeight","declWeight"].every(k=>ok(s[k],0,10))||!ok(s.orb,.5,15)||!Array.isArray(s.weights)||s.weights.length!==9||!s.weights.every(v=>ok(v,0,3))||s.weights.filter(v=>v>0).length<2)throw Error("Invalid calculation settings.");
+ return s;
+}
+function summary(p,s){return {t:p.t,total:p.total,long:p.long,middle:p.middle,decl:p.decl,weightedLong:s.longWeight*(p.long+s.declWeight*p.decl),weightedMiddle:s.midWeight*p.middle};}
+const send=(res,status,obj)=>{res.writeHead(status,{"Content-Type":"application/json; charset=utf-8"});res.end(JSON.stringify(obj));};
+async function body(req){
+ if(!/^application\/json(?:;|$)/i.test(req.headers["content-type"]||""))throw Error("JSON body required.");
+ let size=0,parts=[];for await(const chunk of req){size+=chunk.length;if(size>16384)throw Error("Request too large.");parts.push(chunk);}
+ return JSON.parse(Buffer.concat(parts).toString("utf8"));
+}
+let running=0;
+const server=http.createServer(async(req,res)=>{
+ res.setHeader("Cache-Control","no-store");res.setHeader("X-Content-Type-Options","nosniff");res.setHeader("X-Frame-Options","DENY");res.setHeader("Referrer-Policy","no-referrer");
+ const url=new URL(req.url,"http://localhost").pathname;
+ if(req.method==="GET"&&url==="/health")return send(res,200,{ok:true});
+ const auth=req.headers.authorization||"";
+ if(!auth.startsWith("Basic ")||!crypto.timingSafeEqual(hash(Buffer.from(auth.slice(6),"base64").toString()),expected)){
+  res.setHeader("WWW-Authenticate",'Basic realm="Wolf Trader", charset="UTF-8"');return send(res,401,{error:"Sign in required."});
+ }
+ if(req.method==="GET"&&(url==="/"||url==="/index.html")){
+  res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"});return res.end(html);
+ }
+ if(req.method!=="POST"||!["/api/calculate","/api/day"].includes(url))return send(res,404,{error:"Not found."});
+ if(req.headers["sec-fetch-site"]==="cross-site")return send(res,403,{error:"Cross-site request denied."});
+ try{
+  const input=await body(req),s=settings(input.settings);
+  if(url==="/api/day"){const p=scoreDay(date(input.date),s,true);return send(res,200,{rows:p.rows});}
+  const start=date(input.start),end=date(input.end),count=(end-start)/DAY+1;
+  if(count<1||count>3660)throw Error("Choose a date range of 10 years or less.");
+  if(running>=2)return send(res,503,{error:"Server busy. Try again shortly."});
+  running++;
+  try{const data=[];for(let i=0;i<count;i++){data.push(summary(scoreDay(start+i*DAY,s),s));if(i%50===0)await new Promise(setImmediate);}
+   return send(res,200,{data,turns:detectTurns(data)});
+  }finally{running--;}
+ }catch(e){if(!res.headersSent)send(res,400,{error:e.message||"Invalid request."});}
+});
+server.requestTimeout=30000;
+server.listen(Number(process.env.PORT||3000),"0.0.0.0",()=>console.log("Wolf Trader Bradley ready"));
