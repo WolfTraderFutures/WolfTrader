@@ -3,8 +3,7 @@ const http=require("node:http"), fs=require("node:fs"), path=require("node:path"
 const {scoreDay,detectTurns}=require("./engine.js");
 const password=process.env.ACCESS_PASSWORD;
 if(!password||password.length<12){console.error("Set ACCESS_PASSWORD to a private password with at least 12 characters.");process.exit(1);}
-const hash=s=>crypto.createHash("sha256").update(s).digest();
-const expected=hash("wolftrader:"+password);
+const accounts=require("./accounts.js");
 const html=fs.readFileSync(path.join(__dirname,"index.html"));
 const bradley=fs.readFileSync(path.join(__dirname,"bradley.html"));
 const DAY=86400000;
@@ -31,10 +30,7 @@ const server=http.createServer(async(req,res)=>{
  res.setHeader("Cache-Control","no-store");res.setHeader("X-Content-Type-Options","nosniff");res.setHeader("X-Frame-Options","DENY");res.setHeader("Referrer-Policy","no-referrer");
  const url=new URL(req.url,"http://localhost").pathname;
  if(req.method==="GET"&&url==="/health")return send(res,200,{ok:true});
- const auth=req.headers.authorization||"";
- if(!auth.startsWith("Basic ")||!crypto.timingSafeEqual(hash(Buffer.from(auth.slice(6),"base64").toString()),expected)){
-  res.setHeader("WWW-Authenticate",'Basic realm="Wolf Trader", charset="UTF-8"');return send(res,401,{error:"Sign in required."});
- }
+ try{if(!await accounts.handle(req,res,url))return;}catch(e){console.error("Account request failed",e.code||"request error");if(!res.headersSent)return send(res,400,{error:"Account request could not be completed."});return res.end();}
  if(req.method==="GET"&&(url==="/"||url==="/index.html"||url==="/bradley"||url==="/bradley.html")){
   res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"});return res.end(url==="/bradley"||url==="/bradley.html"?bradley:html);
  }
@@ -53,4 +49,4 @@ const server=http.createServer(async(req,res)=>{
  }catch(e){if(!res.headersSent)send(res,400,{error:e.message||"Invalid request."});}
 });
 server.requestTimeout=30000;
-server.listen(Number(process.env.PORT||3000),"0.0.0.0",()=>console.log("Wolf Trader Bradley ready"));
+accounts.init().then(()=>server.listen(Number(process.env.PORT||3000),"0.0.0.0",()=>console.log("Wolf Trader Portal ready"))).catch(e=>{console.error("Database initialization failed",e.code||"configuration error");process.exit(1)});
