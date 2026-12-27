@@ -18,9 +18,15 @@ function homeFor(req){
  let h=html.toString();
  if(!req.wtAdmin)h=h.replace(/<a href="\/admin"[^>]*>Admin<\/a>/g,'');
  if(!req.wtBradley)h=h.replace(/<a class="tool" href="\/bradley">[\s\S]*?<\/a>/g,'');
- if(req.wtCharts)h=h.replace('<div class="tools">','<div class="tools"><a class="tool" href="/historical"><div class="preview" aria-hidden="true"><svg viewBox="0 0 500 110" preserveAspectRatio="none"><path d="M0 83 L35 75 L65 80 L95 55 L125 62 L155 43 L185 58 L215 69 L245 46 L275 51 L305 30 L335 40 L365 20 L395 35 L425 24 L455 32 L500 9 L500 110 L0 110 Z" fill="#eabc67" opacity=".10"/><path d="M0 83 L35 75 L65 80 L95 55 L125 62 L155 43 L185 58 L215 69 L245 46 L275 51 L305 30 L335 40 L365 20 L395 35 L425 24 L455 32 L500 9" stroke="#eabc67" stroke-width="2.5" stroke-linejoin="round" fill="none" vector-effect="non-scaling-stroke"/></svg></div><h3>Historical Report</h3><p>Seasonality analysis and printable research reports.</p><span class="open">Open Historical Report <span aria-hidden="true">→</span></span></a>');
+ if(req.wtHistorical)h=h.replace('<div class="tools">','<div class="tools"><a class="tool" href="/historical"><div class="preview" aria-hidden="true"><svg viewBox="0 0 500 110" preserveAspectRatio="none"><path d="M0 83 L35 75 L65 80 L95 55 L125 62 L155 43 L185 58 L215 69 L245 46 L275 51 L305 30 L335 40 L365 20 L395 35 L425 24 L455 32 L500 9 L500 110 L0 110 Z" fill="#eabc67" opacity=".10"/><path d="M0 83 L35 75 L65 80 L95 55 L125 62 L155 43 L185 58 L215 69 L245 46 L275 51 L305 30 L335 40 L365 20 L395 35 L425 24 L455 32 L500 9" stroke="#eabc67" stroke-width="2.5" stroke-linejoin="round" fill="none" vector-effect="non-scaling-stroke"/></svg></div><h3>Historical Report</h3><p>Seasonality analysis and printable research reports.</p><span class="open">Open Historical Report <span aria-hidden="true">→</span></span></a>');
  if(!req.wtCharts)h=h.replace(/<a class="tool" href="\/charts">[\s\S]*?<\/a>/g,'');
- if(!req.wtBradley&&!req.wtCharts)h=h.replace('<div class="tools">','<div class="tools"><p>No research tools assigned yet.</p>');
+ if(!req.wtBradley&&!req.wtCharts&&!req.wtHistorical)h=h.replace('<div class="tools">','<div class="tools"><p>No research tools assigned yet.</p>');
+ if(req.wtPreview){
+  const p=req.wtPreview;
+  h=h.replace('<body>','<body><div style="padding:16px;background:#31304b;color:#fff;text-align:center"><strong>Tester dashboard preview: '+p.name+' ('+p.email+')</strong><p>'+(p.status||'Showing the modules assigned to this user.')+' · Preview only; administrator session unchanged.</p><a href="/admin" style="color:#eabc67">Return to Admin</a></div>');
+  h=h.replace(/<a class="tool" href="[^"]+">([\s\S]*?)<\/a>/g,'<div class="tool">$1</div>');
+  h=h.replace(/<form action="\/logout"[\s\S]*?<\/form>/g,'');
+ }
  return h;
 }
 const DAY=86400000;
@@ -49,8 +55,8 @@ const server=http.createServer(async(req,res)=>{
  if(req.method==="GET"&&url==="/wolftrader_logo.png"){res.writeHead(200,{"Content-Type":"image/png"});return res.end(brandLogo);}
  if(req.method==="GET"&&url==="/health")return send(res,200,{ok:true});
  try{if(!await accounts.handle(req,res,url))return;}catch(e){console.error("Account request failed",e.code||"request error");if(!res.headersSent)return send(res,400,{error:"Account request could not be completed."});return res.end();}
- if(req.method==="GET"&&(url==="/"||url==="/index.html"||url==="/bradley"||url==="/bradley.html"||url==="/charts"||url==="/charts.html"||url==="/historical"||url==="/historical.html")){
-  res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"});if(url==="/historical"||url==="/historical.html")return res.end(historical);return res.end(branded(url==="/bradley"||url==="/bradley.html"?bradley:(url==="/charts"||url==="/charts.html")?charts:homeFor(req)));
+ if(req.method==="GET"&&(url==="/"||url==="/index.html"||url==="/admin/preview"||url==="/bradley"||url==="/bradley.html"||url==="/charts"||url==="/charts.html"||url==="/historical"||url==="/historical.html")){
+  res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"});if(url==="/historical"||url==="/historical.html")return res.end(historical);return res.end(branded(url==="/bradley"||url==="/bradley.html"?(req.wtAdmin?bradley:bradley.toString().replace(/<a href="\/admin"[^>]*>Admin<\/a>/g,'')):(url==="/charts"||url==="/charts.html")?charts:homeFor(req)));
  }
  if(req.method==="GET"&&url==="/api/candles"){
   if(req.headers["sec-fetch-site"]==="cross-site")return send(res,403,{error:"Cross-site request denied."});
