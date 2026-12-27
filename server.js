@@ -62,7 +62,7 @@ const server=http.createServer(async(req,res)=>{
   if(req.headers["sec-fetch-site"]==="cross-site")return send(res,403,{error:"Cross-site request denied."});
   const q=new URL(req.url,"http://localhost").searchParams;
   try{return send(res,200,await market.candles(q.get("symbol"),q.get("interval")));}
-  catch(e){const status=e.status||502;return send(res,status,{error:e.name==="TimeoutError"||e.name==="AbortError"?"Market data request timed out.":status===502?"Market data unavailable. Check provider access and retry.":e.message});}
+  catch(e){const status=e.status||502;return send(res,status,{error:e.publicMessage||"Market data unavailable. Check provider access and retry.",code:e.publicMessage?e.code:"unknown"});}
  }
  if(req.method!=="POST"||!["/api/calculate","/api/day"].includes(url))return send(res,404,{error:"Not found."});
  if(req.headers["sec-fetch-site"]==="cross-site")return send(res,403,{error:"Cross-site request denied."});
