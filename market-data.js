@@ -2,12 +2,14 @@
 // Server-only connection, matching Stock Analyzer v10.55.
 // Hosted data access is opt-in after permission has been confirmed.
 const ENDPOINT="https://demo.dxfeed.com/webservice/rest/events.json";
+const NASDAQ_ENDPOINT="https://api.nasdaq.com/api/quote/";
 const intervals={"1D":["1d",730],"1W":["1d",1825],"1M":["1d",3650],"15m":["15m",30],"1h":["1h",90]};
 for(let y=1;y<=20;y++) intervals["Y"+y]=["1d",Math.ceil(y*365.2425)];
 const dxEnabled=()=>process.env.DXFEED_ENABLED==="true";
 // Independent permission gate: enable only with authorization for hosted data use.
 const yahooEnabled=()=>process.env.YAHOO_FINANCE_ENABLED==="true";
-const enabled=()=>dxEnabled()||yahooEnabled();
+const nasdaqEnabled=()=>process.env.NASDAQ_HISTORY_ENABLED==="true";
+const enabled=()=>nasdaqEnabled()||dxEnabled()||yahooEnabled();
 const cache=new Map(),pending=new Map();let active=0;
 const DEFAULTS=Object.freeze({concurrency:10,timeoutSeconds:90,providerTimeoutSeconds:30});
 let historicalSettings={...DEFAULTS};
@@ -26,7 +28,7 @@ function recordDone(record,status,error='',count=0){history.unshift({...record,s
 function pump(){while(historicalQueue.length&&historicalActive.size<historicalSettings.concurrency){
  const j=historicalQueue.shift();clearTimeout(j.timer);
  const r=j.record;historicalActive.set(r.id,r);r.started=Date.now();
- upstream(r.symbol,j.code,j.days,{...historicalSettings},2).then(rows=>{saveCache(j.key,rows);recordDone(r,rows.provider==='Yahoo Finance'?'Fallback success':'Success',rows.fallbackReason||'',rows.length);j.resolve(rows);},e=>{const error=normalizeError(e);recordDone(r,'Error',error.publicMessage);j.reject(error);}).finally(()=>{historicalActive.delete(r.id);pending.delete(j.key);pump();});
+ upstream(r.symbol,j.code,j.days,{...historicalSettings},2).then(rows=>{saveCache(j.key,rows);recordDone(r,rows.fallbackReason?'Fallback success':'Success',rows.fallbackReason||'',rows.length);j.resolve(rows);},e=>{const error=normalizeError(e);recordDone(r,'Error',error.publicMessage);j.reject(error);}).finally(()=>{historicalActive.delete(r.id);pending.delete(j.key);pump();});
 }}
 function saveCache(key,rows){if(cache.size>=64)cache.delete(cache.keys().next().value);cache.set(key,{at:Date.now(),rows});}
 function normalizeError(e){
@@ -82,6 +84,37 @@ function parseYahooCandles(payload,code){
  if(!rows.size)throw publicError("No usable historical prices returned for this symbol and interval.",404,"no_data");
  return [...rows.values()].sort((a,b)=>a.time-b.time);
 }
+function parseNasdaqCandles(payload){
+ const table=payload?.data?.tradesTable, input=table?.rows;
+ if(!Array.isArray(input)||!input.length)throw publicError("Nasdaq returned no historical prices for this symbol.",404,"no_data");
+ const rows=new Map(),number=value=>value==null||String(value).trim()===""?NaN:Number(String(value).replace(/[$,]/g,""));
+ for(const row of input){
+  const match=String(row.date||"").match(/^(\d{2})\/(\d{2})\/(\d{4})$/);if(!match)continue;
+  const date=match[3]+"-"+match[1]+"-"+match[2],ms=Date.parse(date+"T00:00:00Z");
+  if(!Number.isFinite(ms)||new Date(ms).toISOString().slice(0,10)!==date)continue;
+  const [open,high,low,close]=["open","high","low","close"].map(k=>number(row[k]));
+  if(![open,high,low,close].every(Number.isFinite)||high<Math.max(open,close)||low>Math.min(open,close))continue;
+  const time=ms/1000,v=number(row.volume);rows.set(time,{time,open,high,low,close,volume:Number.isFinite(v)&&v>=0?v:0});
+ }
+ if(!rows.size)throw publicError("Nasdaq returned no usable daily prices.",404,"no_data");
+ return [...rows.values()].sort((a,b)=>a.time-b.time);
+}
+async function nasdaqUpstream(symbol,days,timeoutMs){
+ const now=new Date(),start=new Date(now.getTime()-Math.min(days,3653)*86400000),date=d=>d.toISOString().slice(0,10);
+ const decade=new Date(now);decade.setUTCFullYear(decade.getUTCFullYear()-10);
+ const from=date(start<decade?decade:start),to=date(now),deadline=Date.now()+timeoutMs;
+ // Nasdaq's public daily quote-history service offers up to 10 years.
+ // Try ETF assetclass if the stock lookup has no rows.
+ let last;
+ for(const assetclass of ["stocks","etf"]){
+  const remaining=deadline-Date.now();if(remaining<=0)throw publicError("Nasdaq history request timed out.",504,"timeout");
+  try{
+   const q=new URLSearchParams({assetclass,fromdate:from,todate:to,limit:"5000"});
+   return parseNasdaqCandles(await requestJSON(NASDAQ_ENDPOINT+encodeURIComponent(symbol)+"/historical?"+q,remaining,"Nasdaq"));
+  }catch(e){last=normalizeError(e);if(last.code!=="no_data")throw last;}
+ }
+ throw last;
+}
 async function yahooUpstream(symbol,code,days,timeoutMs){
  // Desktop v10.55 uses the raw quote OHLC arrays, not adjusted close.
  // Preserve UTC session dates for daily bars; intraday Unix timestamps stay UTC.
@@ -96,15 +129,23 @@ function identified(rows,provider,fallbackReason=""){
 async function upstream(symbol,code,days,config={timeoutSeconds:25,providerTimeoutSeconds:5},minimum=1){
  const budget=config.timeoutSeconds*1000,deadline=Date.now()+budget,allowYahoo=yahooEnabled();
  let primaryError;
+ if(code==="1d"&&nasdaqEnabled()){
+  const reserve=dxEnabled()?Math.min(20000,Math.floor(budget/2)):0;
+  try{
+   const rows=await nasdaqUpstream(symbol,days,Math.min(20000,budget-reserve));
+   if(rows.length<minimum)throw publicError("Insufficient Nasdaq historical prices.",404,"no_data");
+   return identified(rows,"Nasdaq");
+  }catch(e){primaryError=normalizeError(e);if(!dxEnabled()&&!allowYahoo)throw primaryError;}
+ }
  if(dxEnabled()){
   // Reserve time for the secondary provider without extending the configured total timeout.
   const reserved=allowYahoo?Math.min(12000,Math.floor(budget/3)):0;
-  const dxBudget=budget-reserved;
+  const dxBudget=deadline-Date.now()-reserved;
   try{
    const rows=await dxUpstream(symbol,code,days,dxBudget,Math.max(1,Math.min(config.providerTimeoutSeconds,Math.floor(dxBudget/1000)-1)));
    if(rows.length<minimum)throw publicError("Insufficient historical prices.",404,"no_data");
-   return identified(rows,"dxFeed");
-  }catch(e){primaryError=normalizeError(e);if(!allowYahoo)throw primaryError;}
+   return identified(rows,"dxFeed",primaryError?.publicMessage||"");
+  }catch(e){const dxError=normalizeError(e);if(primaryError)primaryError=publicError("Nasdaq: "+primaryError.publicMessage+" dxFeed: "+dxError.publicMessage,dxError.status,dxError.code);else primaryError=dxError;if(!allowYahoo)throw primaryError;}
  }
  if(allowYahoo){
   try{
@@ -127,7 +168,9 @@ async function candles(symbol,interval){
  symbol=String(symbol||"").trim().toUpperCase();
  if(!/^[A-Z0-9.$/^:_+=@\-]{1,24}$/.test(symbol)||!Object.hasOwn(intervals,interval))throw publicError("Invalid symbol or interval.",400,"invalid");
  const isHistorical=/^Y(?:[1-9]|1[0-9]|20)$/.test(interval);
- const [code,days]=intervals[interval],key=(isHistorical?"historical:":"charts:")+symbol+":"+code+":"+days,existing=cache.get(key);
+ const [code,days]=intervals[interval];
+ if(code!=="1d"&&!dxEnabled()&&!yahooEnabled())throw publicError("Intraday data is not enabled.",503,"disabled");
+ const key=(isHistorical?"historical:":"charts:")+symbol+":"+code+":"+days,existing=cache.get(key);
  const record={id:++serial,symbol,interval,at:Date.now()};
  if(existing&&Date.now()-existing.at<60000){if(isHistorical)recordDone(record,'Cache hit','',existing.rows.length);return existing.rows;}
  if(pending.has(key))return pending.get(key);
@@ -141,4 +184,4 @@ async function candles(symbol,interval){
  const p=upstream(symbol,code,days).then(rows=>{saveCache(key,rows);return rows}).catch(e=>{throw normalizeError(e)}).finally(()=>{active--;pending.delete(key)});
  pending.set(key,p);return p;
 }
-module.exports={candles,parseCandles,parseYahooCandles,enabled,DEFAULTS,validateSettings,applyHistoricalSettings,snapshot};
+module.exports={candles,parseCandles,parseYahooCandles,parseNasdaqCandles,enabled,DEFAULTS,validateSettings,applyHistoricalSettings,snapshot};
