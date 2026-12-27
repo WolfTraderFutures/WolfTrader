@@ -4,7 +4,10 @@
 const ENDPOINT="https://demo.dxfeed.com/webservice/rest/events.json";
 const intervals={"1D":["1d",730],"1W":["1d",1825],"1M":["1d",3650],"15m":["15m",30],"1h":["1h",90]};
 for(let y=1;y<=20;y++) intervals["Y"+y]=["1d",Math.ceil(y*365.2425)];
-const enabled=()=>process.env.DXFEED_ENABLED==="true";
+const dxEnabled=()=>process.env.DXFEED_ENABLED==="true";
+// Independent permission gate: enable only with authorization for hosted data use.
+const yahooEnabled=()=>process.env.YAHOO_FINANCE_ENABLED==="true";
+const enabled=()=>dxEnabled()||yahooEnabled();
 const cache=new Map(),pending=new Map();let active=0;
 const DEFAULTS=Object.freeze({concurrency:10,timeoutSeconds:90,providerTimeoutSeconds:30});
 let historicalSettings={...DEFAULTS};
@@ -23,7 +26,7 @@ function recordDone(record,status,error='',count=0){history.unshift({...record,s
 function pump(){while(historicalQueue.length&&historicalActive.size<historicalSettings.concurrency){
  const j=historicalQueue.shift();clearTimeout(j.timer);
  const r=j.record;historicalActive.set(r.id,r);r.started=Date.now();
- upstream(r.symbol,j.code,j.days,{...historicalSettings}).then(rows=>{saveCache(j.key,rows);recordDone(r,'Success','',rows.length);j.resolve(rows);},e=>{const error=normalizeError(e);recordDone(r,'Error',error.publicMessage);j.reject(error);}).finally(()=>{historicalActive.delete(r.id);pending.delete(j.key);pump();});
+ upstream(r.symbol,j.code,j.days,{...historicalSettings},2).then(rows=>{saveCache(j.key,rows);recordDone(r,rows.provider==='Yahoo Finance'?'Fallback success':'Success',rows.fallbackReason||'',rows.length);j.resolve(rows);},e=>{const error=normalizeError(e);recordDone(r,'Error',error.publicMessage);j.reject(error);}).finally(()=>{historicalActive.delete(r.id);pending.delete(j.key);pump();});
 }}
 function saveCache(key,rows){if(cache.size>=64)cache.delete(cache.keys().next().value);cache.set(key,{at:Date.now(),rows});}
 function normalizeError(e){
@@ -50,18 +53,79 @@ function parseCandles(payload,code){
  return [...rows.values()].sort((a,b)=>a.time-b.time);
 }
 const fmt=d=>d.toISOString().replace(/[-:]/g,"").replace("T","-").replace(/\.\d+Z$/,"Z");
-async function upstream(symbol,code,days,config={timeoutSeconds:25,providerTimeoutSeconds:5}){
- const now=new Date(),start=new Date(now.getTime()-days*86400000);
- const params=new URLSearchParams({event:"Candle",symbol:symbol+"{="+code+",tho=true}",fromTime:fmt(start),toTime:fmt(now),timeout:String(config.providerTimeoutSeconds)});
- const response=await fetch(ENDPOINT+"?"+params,{signal:AbortSignal.timeout(config.timeoutSeconds*1000),redirect:"error",headers:{"User-Agent":"DelayedStockChart/1.0","Accept":"application/json"}});
- if(!response.ok)throw publicError("Market data provider returned HTTP "+response.status+". Check access and symbol availability.",502,"provider_http");
+async function requestJSON(url,timeoutMs,provider){
+ const response=await fetch(url,{signal:AbortSignal.timeout(Math.max(1,Math.floor(timeoutMs))),redirect:"error",headers:{"User-Agent":"DelayedStockChart/1.0","Accept":"application/json"}});
+ if(!response.ok)throw publicError(provider+" returned HTTP "+response.status+". Check access and symbol availability.",502,"provider_http");
  let parts=[],size=0;for await(const chunk of response.body){size+=chunk.length;if(size>20_000_000)throw publicError("Historical response exceeds size limit. Select a shorter history.",502,"size_limit");parts.push(Buffer.from(chunk))}
- return parseCandles(JSON.parse(Buffer.concat(parts).toString("utf8")),code);
+ return JSON.parse(Buffer.concat(parts).toString("utf8"));
+}
+async function dxUpstream(symbol,code,days,timeoutMs,providerTimeoutSeconds){
+ const now=new Date(),start=new Date(now.getTime()-days*86400000);
+ const params=new URLSearchParams({event:"Candle",symbol:symbol+"{="+code+",tho=true}",fromTime:fmt(start),toTime:fmt(now),timeout:String(providerTimeoutSeconds)});
+ return parseCandles(await requestJSON(ENDPOINT+"?"+params,timeoutMs,"Market data provider"),code);
+}
+function parseYahooCandles(payload,code){
+ const chart=payload?.chart;
+ if(chart?.error){const type=String(chart.error.code||"").toLowerCase();throw publicError(type.includes("not found")?"No usable historical prices returned for this symbol and interval.":"Fallback data provider reported an unsuccessful request.",type.includes("not found")?404:502,type.includes("not found")?"no_data":"provider_status");}
+ const result=chart?.result?.[0],timestamps=result?.timestamp,quote=result?.indicators?.quote?.[0];
+ if(!Array.isArray(timestamps)||!quote)throw publicError("No usable historical prices returned for this symbol and interval.",404,"no_data");
+ const rows=new Map();
+ timestamps.forEach((raw,i)=>{
+  if(raw==null||raw===""||!Number.isFinite(Number(raw)))return;
+  const values=["open","high","low","close"].map(key=>quote[key]?.[i]);
+  if(values.some(v=>v==null||v===""))return;
+  const [open,high,low,close]=values.map(Number);
+  if(![open,high,low,close].every(Number.isFinite)||high<Math.max(open,close)||low>Math.min(open,close))return;
+  let time=Math.floor(Number(raw));if(code==="1d")time=Math.floor(time/86400)*86400;
+  const v=Number(quote.volume?.[i]);rows.set(time,{time,open,high,low,close,volume:Number.isFinite(v)&&v>=0?v:0});
+ });
+ if(!rows.size)throw publicError("No usable historical prices returned for this symbol and interval.",404,"no_data");
+ return [...rows.values()].sort((a,b)=>a.time-b.time);
+}
+async function yahooUpstream(symbol,code,days,timeoutMs){
+ // Desktop v10.55 uses the raw quote OHLC arrays, not adjusted close.
+ // Preserve UTC session dates for daily bars; intraday Unix timestamps stay UTC.
+ const range=Math.min(days,{"15m":60,"1h":730,"1d":18250}[code]);
+ const now=Math.floor(Date.now()/1000),params=new URLSearchParams({period1:String(now-range*86400),period2:String(now),interval:code==="1h"?"60m":code,includePrePost:"false",events:"div,splits"});
+ let yahooSymbol=symbol; // Provider-specific ticker names are not silently remapped.
+ return parseYahooCandles(await requestJSON("https://query1.finance.yahoo.com/v8/finance/chart/"+encodeURIComponent(yahooSymbol)+"?"+params,timeoutMs,"Fallback data provider"),code);
+}
+function identified(rows,provider,fallbackReason=""){
+ Object.defineProperties(rows,{provider:{value:provider},fallbackReason:{value:fallbackReason}});return rows;
+}
+async function upstream(symbol,code,days,config={timeoutSeconds:25,providerTimeoutSeconds:5},minimum=1){
+ const budget=config.timeoutSeconds*1000,deadline=Date.now()+budget,allowYahoo=yahooEnabled();
+ let primaryError;
+ if(dxEnabled()){
+  // Reserve time for the secondary provider without extending the configured total timeout.
+  const reserved=allowYahoo?Math.min(12000,Math.floor(budget/3)):0;
+  const dxBudget=budget-reserved;
+  try{
+   const rows=await dxUpstream(symbol,code,days,dxBudget,Math.max(1,Math.min(config.providerTimeoutSeconds,Math.floor(dxBudget/1000)-1)));
+   if(rows.length<minimum)throw publicError("Insufficient historical prices.",404,"no_data");
+   return identified(rows,"dxFeed");
+  }catch(e){primaryError=normalizeError(e);if(!allowYahoo)throw primaryError;}
+ }
+ if(allowYahoo){
+  try{
+   const remaining=deadline-Date.now();if(remaining<=0)throw publicError("Market data request timed out.",504,"timeout");
+   const rows=await yahooUpstream(symbol,code,days,Math.min(12000,remaining));
+   if(rows.length<minimum)throw publicError("Insufficient historical prices.",404,"no_data");
+   return identified(rows,"Yahoo Finance",primaryError?.publicMessage||"");
+  }catch(e){
+   const secondary=normalizeError(e);
+   if(!primaryError)throw secondary;
+   // Preserve shorter-history retries if either provider genuinely returned insufficient data.
+   const retry=["no_data","size_limit"].includes(secondary.code)?secondary:primaryError;
+   throw publicError("Primary: "+primaryError.publicMessage+" Fallback: "+secondary.publicMessage,retry.status,retry.code);
+  }
+ }
+ throw publicError("Historical data is not enabled.",503,"disabled");
 }
 async function candles(symbol,interval){
  if(!enabled())throw publicError("Historical data is not enabled.",503,"disabled");
  symbol=String(symbol||"").trim().toUpperCase();
- if(!/^[A-Z0-9.$/^:_+\-]{1,24}$/.test(symbol)||!Object.hasOwn(intervals,interval))throw publicError("Invalid symbol or interval.",400,"invalid");
+ if(!/^[A-Z0-9.$/^:_+=@\-]{1,24}$/.test(symbol)||!Object.hasOwn(intervals,interval))throw publicError("Invalid symbol or interval.",400,"invalid");
  const isHistorical=/^Y(?:[1-9]|1[0-9]|20)$/.test(interval);
  const [code,days]=intervals[interval],key=(isHistorical?"historical:":"charts:")+symbol+":"+code+":"+days,existing=cache.get(key);
  const record={id:++serial,symbol,interval,at:Date.now()};
@@ -77,4 +141,4 @@ async function candles(symbol,interval){
  const p=upstream(symbol,code,days).then(rows=>{saveCache(key,rows);return rows}).catch(e=>{throw normalizeError(e)}).finally(()=>{active--;pending.delete(key)});
  pending.set(key,p);return p;
 }
-module.exports={candles,parseCandles,enabled,DEFAULTS,validateSettings,applyHistoricalSettings,snapshot};
+module.exports={candles,parseCandles,parseYahooCandles,enabled,DEFAULTS,validateSettings,applyHistoricalSettings,snapshot};
