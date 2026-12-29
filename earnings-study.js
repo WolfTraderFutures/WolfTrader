@@ -111,6 +111,9 @@ function summarize(rows,window){
 function efficiency(rows,window){
  const full=rows.filter(r=>{for(let k=-window;k<=window;k++)if(!finite(r.path[k])||1+r.path[k]<=0)return false;return true;});
  const winners={probabilityLong:null,probabilityShort:null,returnLong:null,returnShort:null};
+ // One basis point of return = 0.01 percentage point. Evaluate against the
+ // exact global maximum, never against a chain of successively weaker trades.
+ const returnTolerance=.0001,returnCandidates={Long:[],Short:[]};
  const better=(a,b,primary)=>!b||a[primary]>b[primary]+1e-12||Math.abs(a[primary]-b[primary])<=1e-12&&(a[primary==="win"?"mean":"win"]>b[primary==="win"?"mean":"win"]+1e-12||Math.abs(a[primary==="win"?"mean":"win"]-b[primary==="win"?"mean":"win"])<=1e-12&&(a.exit-a.entry<b.exit-b.entry||a.exit-a.entry===b.exit-b.entry&&a.entry<b.entry));
  if(!full.length)return {n:0,pairs:0,winners};
  let pairs=0;
@@ -120,10 +123,19 @@ function efficiency(rows,window){
   for(const [name,sign] of [["Long",1],["Short",-1]]){
    const s=stats(changes.map(v=>Math.abs(v)<1e-12?0:sign*v));
    const item={entry,exit,n:s.n,win:s.up,mean:s.mean,median:s.median,best:s.high,worst:s.low,flat:s.flat};
-   for(const [prefix,metric] of [["probability","win"],["return","mean"]]){
-    const key=prefix+name;if(better(item,winners[key],metric))winners[key]=item;
-   }
+   const key="probability"+name;if(better(item,winners[key],"win"))winners[key]=item;
+   returnCandidates[name].push(item);
   }
+ }
+ for(const name of ["Long","Short"]){
+  const candidates=returnCandidates[name];
+  const strict=candidates.reduce((best,item)=>better(item,best,"mean")?item:best,null);
+  // If dollars-first rankings are effectively tied, choose the earlier entry.
+  // At the same entry, favor the larger return, then win rate / shorter hold.
+  const tied=candidates.filter(w=>w.mean>=strict.mean-returnTolerance-1e-12);
+  tied.sort((a,b)=>a.entry-b.entry||b.mean-a.mean||b.win-a.win||a.exit-b.exit);
+  const chosen=tied[0];
+  winners["return"+name]={...chosen,strictBestMean:strict.mean,strictBestEntry:strict.entry,strictBestExit:strict.exit,tiedCount:tied.length,returnTolerance};
  }
  // Rebase each selected underlying-price composite at its own entry close.
  // The long exit value equals its average trade return; for short it is the

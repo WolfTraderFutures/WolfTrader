@@ -85,7 +85,7 @@ function efficiencyPanel(name,data,st){
  const day=k=>st.roadmap[k]?st.roadmap[k]+" ("+off(k)+")":off(k);
  const definitions=[["Highest probability · Long","probabilityLong"],["Highest probability · Short","probabilityShort"],["Best average return · Long","returnLong"],["Best average return · Short","returnShort"]];
  const rows=definitions.map(([label,key])=>{const w=e.winners[key];return row(w?[label,day(w.entry),day(w.exit),pct(w.win),val(w.mean),val(w.best),val(w.worst),w.n]:[label,"—","—","—","—","—","—",0]);});
- return table(name+" — Earnings Efficiency Test",["Ranking","Entry close","Exit close","Win %","Average return","Best trade","Worst trade","N"],rows,e.pairs+" entry/exit pairs tested on "+e.n+" identical complete historical windows. Dates align to the displayed earnings reaction date. Long = buy then sell; short = short then cover. In-sample rankings, not forecasts; before fees and borrow costs.");
+ return table(name+" — Earnings Efficiency Test",["Ranking","Entry close","Exit close","Win %","Average return","Best trade","Worst trade","N"],rows,e.pairs+" entry/exit pairs tested on "+e.n+" identical complete historical windows. Dates align to the displayed earnings reaction date. Long = buy then sell; short = short then cover. Return rankings favor earlier entry when average returns differ from the exact best by no more than 0.01 percentage point (one basis point). Probability ranks retain their exact win-rate ordering. In-sample rankings, not forecasts; before fees and borrow costs.");
 }
 function efficiencyCharts(name,data,st){
  const e=data.efficiency;if(!e||!e.n)return "";
@@ -94,7 +94,8 @@ function efficiencyCharts(name,data,st){
  return definitions.map(([label,key,short])=>{
   const w=e.winners[key];if(!w||!w.path)return "";
   const action=short?"SHORT":"BUY",exit=short?"COVER":"SELL";
-  return chart(name+" — "+label,w.path,{trade:{entry:w.entry,exit:w.exit,short,win:w.win,mean:w.mean,n:w.n},note:action+" "+date(w.entry)+" → "+exit+" "+date(w.exit)+" · Win rate "+pct(w.win)+" · Average trade return "+pct(w.mean)+" · N="+w.n+". Historical average price rebased to the entry close; dates mapped to the displayed earnings reaction. In-sample ranking, not a forecast."});
+  const tieNote=w.tiedCount>1?" · Near-tie rule: "+w.tiedCount+" combinations within 0.01 percentage point of the exact best ("+pct(w.strictBestMean)+"); earliest entry selected.":"";
+  return chart(name+" — "+label,w.path,{trade:{entry:w.entry,exit:w.exit,short,win:w.win,mean:w.mean,n:w.n},note:action+" "+date(w.entry)+" → "+exit+" "+date(w.exit)+" · Win rate "+pct(w.win)+" · Average trade return "+pct(w.mean)+" · N="+w.n+tieNote+". Historical average price rebased to the entry close; dates mapped to the displayed earnings reaction. In-sample ranking, not a forecast."});
  }).join("");
 }
 function cohort(name,data){
