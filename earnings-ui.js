@@ -103,7 +103,7 @@ function cohort(name,data){
  const horizon=data.ladder.map(([label,s])=>row([label,s.n,val(s.up),val(s.mean),val(s.median),val(s.low),val(s.high)]));
  const current=Object.entries(st.overlay).map(([k,v])=>[+k,v]).sort((a,b)=>a[0]-b[0]);
  return '<h1>'+esc(name)+' · '+data.n+' usable releases</h1>'+
- chart(name+" — Average Cumulative Path",data.curve.map(([k,v])=>[k,v.mean]),{note:data.full_n+" complete-window releases · Blue = historical average (left axis); gold = current completed price path (right axis when present). Independent scales; compare shapes, not relative magnitudes.",overlay:current})+
+ chart(name+" — Average Cumulative Path",data.curve.map(([k,v])=>[k,v.mean]),{note:data.full_n+" complete-window releases · Blue = historical average (left axis); gold = current completed price path (right axis when present). Independent scales; compare shapes, not relative magnitudes."+(current.length?"":" No completed actual price path is available in the selected event window."),overlay:current})+
  chart(name+" — Daily Up Probability",data.daily.map(([k,v])=>[k,v.up]),{min:0,max:1,probability:true,bars:true,note:"Green = at least 50% up; red = below 50%. Values printed on every available bar."})+
  chart(name+" — Mean Daily Return",data.daily.map(([k,v])=>[k,v.mean]),{bars:true,note:"Green = positive; red = negative. Values printed on every available bar."})+
  efficiencyCharts(name,data,st)+
@@ -115,12 +115,16 @@ function cohort(name,data){
 function render(result,symbol,priceSource){
  lastReport=result;
  const st=result.study,p=st.focus_event,actual=result.coverage,position=Object.entries(st.roadmap).find(([,d])=>d===st.today);
+ const recent=st.calendar.filter(e=>["reported","proxy"].includes(e.status)&&!e.date_conflict&&!e.timing_conflict&&e.reaction&&e.date<=st.today).at(-1);
+ const upcoming=st.upcoming[0];
+ $('focus').querySelector('[value="recent"]').textContent="Most recent earnings"+(recent?" — "+recent.date:"");
+ $('focus').querySelector('[value="upcoming"]').textContent="Upcoming earnings"+(upcoming?" — "+upcoming.date:"");
  reportIdentity={symbol,period:"Earnings Report",type:"Earnings Research",source:symbol+" · "+priceSource+" · "+st.start+" to "+st.latest,coverage:st.valid_bars+" daily prices · "+st.rows.length+" usable events · "+result.calendarSource};
  const exclude=new Map(st.excluded.map(e=>[e.date,e.reason]));
  const calendarRows=st.calendar.map(e=>row([e.date,e.reaction||"—",e.timing,e.status,e.sources?.join(", ")||e.source,exclude.get(e.date)||((e.date_conflict||e.timing_conflict)?"Disputed; review required":e.status==="reported"&&st.rows.some(r=>r.date===e.date)?"Used":"Not in study")]));
  let html='<div class="cards">'+[["Usable releases",st.rows.length],["Confirmed dated releases",actual.reported],["Timed releases",actual.timed],["Proxy dates",actual.proxies]].map(([k,v])=>'<div class="metric">'+esc(k)+'<b>'+esc(v)+'</b></div>').join("")+'</div>';
  if(result.approximateFallback||st.include_unknown)html+='<section class="panel methodology"><h2>Approximate event study</h2><p>Includes date-only releases or filing-date proxies. They are not verified release reactions. Disputed dates remain excluded; earnings-attributed overnight gaps are suppressed for proxies.</p></section>';
- html+='<section class="panel"><h2>'+title("Roadmap Focus")+'</h2><p>'+esc(p?"Earnings release: "+p.date+" · "+p.status+" · "+p.timing+" · Reaction session: "+p.reaction:"No verified or estimated focus date")+'</p><p>'+esc(position?"WE ARE HERE — "+st.today+" ("+off(+position[0])+")":"Current trading session outside the focus window")+'</p></section>';
+ html+='<section class="panel"><h2>'+title("Roadmap Focus")+'</h2><p>'+esc(p?"Earnings release: "+p.date+" · "+p.status+" · "+p.timing+" · Reaction session: "+p.reaction:"No earnings date available for the selected focus")+'</p><p>'+esc(position?"WE ARE HERE — "+st.today+" ("+off(+position[0])+")":"Current trading session outside the focus window")+'</p></section>';
  if(st.rows.length){html+=cohort("All earnings",result.all);if(st.rows.length>10)html+=cohort("Most recent 10 earnings",result.recent);}
  else html+='<section class="panel"><h2>No usable earnings releases</h2><p>No statistical results are available—not zero returns. See Provider Status and the calendar audit below; use Refresh Sources to retry or import verified earnings dates.</p></section>';
  html+=table("Earnings Calendar and Release Audit",["Release date","Reaction session","Timing","Status","Source(s)","Disposition"],calendarRows,"Dates are deduplicated and labelled by provenance. Filing-date proxies and estimates are not verified announcements.");
@@ -155,14 +159,14 @@ async function run(refresh=false,useImport=false){
   const events=eventCSV?parseEvents(eventCSV,symbol):[];
   $('status').textContent="Loading earnings dates and aligning trading sessions…";
   const bars=priceCache.bars.filter(b=>b.time!=null&&Number(b.close)>0&&Number.isFinite(Number(b.close))).map(b=>({time:b.time,close:Number(b.close),open:b.open==null?undefined:Number(b.open)}));
-  const r=await fetch("/api/earnings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({symbol,years:years==="max"?20:Number(years),window,includeUnknown:$('approx').checked,autoFallback:$('fallback').checked,refresh,bars,events})});
+  const r=await fetch("/api/earnings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({symbol,years:years==="max"?20:Number(years),window,focusMode:$('focus').value,includeUnknown:$('approx').checked,autoFallback:$('fallback').checked,refresh,bars,events})});
   const answer=await r.json();if(!r.ok)throw Error(answer.error||"Earnings report unavailable.");if(id!==requestVersion)return;
   render(answer,symbol,priceCache.source);
  }catch(e){if(id===requestVersion){lastReport=null;reportIdentity=null;$('report').innerHTML="";$('status').textContent=e.message;}}
  finally{if(id===requestVersion){$('load').disabled=false;$('refresh').disabled=false;}}
 }
 $('load').onclick=()=>run();$('refresh').onclick=()=>run(true);$('symbol').addEventListener('keydown',e=>{if(e.key==="Enter")$('load').click();});
-$('years').onchange=()=>{if(lastReport)run()};for(const k of ["window","approx","fallback"])$(k).onchange=()=>{if(priceCache)run(false,Boolean(priceCache.imported))};
+$('years').onchange=()=>{if(lastReport)run()};for(const k of ["window","focus","approx","fallback"])$(k).onchange=()=>{if(priceCache)run(false,Boolean(priceCache.imported))};
 $('csv').onchange=async()=>{try{const file=$('csv').files[0];if(!file)return;const rows=parseCSV(await file.text()),symbol=csvReportSymbol(rows,file.name);if(symbol===null)return;$('symbol').value=normalizedSymbol(symbol);priceCache={symbol:$('symbol').value,years:$('years').value,source:"IMPORTED CSV — "+file.name,bars:rows,imported:true};await run(false,true);}catch(e){$('status').textContent=e.message;}finally{$('csv').value="";}};
 $('eventCsv').onchange=async()=>{try{const f=$('eventCsv').files[0];if(!f)return;const text=await f.text();parseEvents(text,normalizedSymbol($('symbol').value));eventCSV=text;await run(false,Boolean(priceCache?.imported));}catch(e){$('status').textContent=e.message;}finally{$('eventCsv').value="";}};
 $('clearEvents').onclick=()=>{eventCSV=null;if(priceCache)run(false,Boolean(priceCache.imported))};

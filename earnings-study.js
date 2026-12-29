@@ -37,7 +37,7 @@ function sessionForEvent(e,schedule){
  }
  return {reaction:schedule.find(x=>timing==="after"?x.date>e.date:x.date>=e.date)?.date??null,timing};
 }
-function buildStudy(bars,events,{years=5,window=20,includeUnknown=false,now=new Date(),schedule}={}){
+function buildStudy(bars,events,{years=5,window=20,includeUnknown=false,now=new Date(),schedule,focusMode="auto"}={}){
  if(!Number.isInteger(years)||years<1||years>20||!Number.isInteger(window)||window<1||window>60)throw Error("Invalid study range.");
  if(!Array.isArray(schedule)||!schedule.length)throw Error("An actual US exchange calendar is required.");
  schedule=[...schedule].sort((a,b)=>a.date.localeCompare(b.date));
@@ -81,7 +81,8 @@ function buildStudy(bars,events,{years=5,window=20,includeUnknown=false,now=new 
  const previous=calendar.filter(e=>["reported","proxy"].includes(e.status)&&!e.date_conflict&&!e.timing_conflict&&e.reaction&&e.date<=today).at(-1);
  const offset=e=>e&&allPos.has(today)&&allPos.has(e.reaction)?allPos.get(today)-allPos.get(e.reaction):null;
  const pk=offset(previous),nk=offset(nextEvent);
- const focus=previous&&(!nextEvent||(pk!==null&&Math.abs(pk)<=window&&(nk===null||Math.abs(pk)<Math.abs(nk))))?previous:nextEvent;
+ const automaticFocus=previous&&(!nextEvent||(pk!==null&&Math.abs(pk)<=window&&(nk===null||Math.abs(pk)<Math.abs(nk))))?previous:nextEvent;
+ const focus=focusMode==="recent"?previous:focusMode==="upcoming"?(upcoming[0]??null):automaticFocus;
  const roadmap={},overlay={};
  if(focus&&allPos.has(focus.reaction)){
   const center=allPos.get(focus.reaction);
