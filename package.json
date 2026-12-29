@@ -3,7 +3,8 @@
   "version": "11.0.0",
   "private": true,
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "postinstall": "node earnings-install.js"
   },
   "engines": {
     "node": ">=20"

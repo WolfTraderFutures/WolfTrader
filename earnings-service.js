@@ -8,7 +8,7 @@ function dateShift(d,days){return new Date(Date.parse(d)+DAY*days).toISOString()
 function etDate(now){return new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"}).format(now);}
 function yearsBefore(date,years){const [y,m,d]=date.split("-").map(Number);return new Date(Date.UTC(y-years,m-1,Math.min(d,new Date(Date.UTC(y-years,m,0)).getUTCDate()))).toISOString().slice(0,10);}
 let active=0;
-async function makeReport(input,{now=new Date(),getEvents=earningsEvents}={}){
+async function makeReport(input,{now=new Date(),getEvents=earningsEvents,allowDesktopSources=false}={}){
  if(!input||typeof input!=="object")throw Error("Invalid earnings report.");
  const {years,window,includeUnknown,autoFallback=true,refresh=false}=input;
  const symbol=String(input.symbol??"").trim().toUpperCase();
@@ -29,7 +29,7 @@ async function makeReport(input,{now=new Date(),getEvents=earningsEvents}={}){
  if(active>=4)throw Object.assign(Error("Earnings report server busy; retry shortly."),{status:503});
  active++;
  try{
-  const calendar=await getEvents(symbol,{csv:corrections,today,cutoff,refresh});
+  const calendar=await getEvents(symbol,{csv:corrections,today,cutoff,refresh,years,allowDesktopSources});
   const sessions=exchange.schedule(dateShift(cutoff,-120),dateShift(today,400));
   let study=buildStudy(bars,calendar.events,{years,window,includeUnknown,now,schedule:sessions});
   let approximateFallback=false;

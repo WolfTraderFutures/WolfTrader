@@ -8,11 +8,14 @@ components. The server-side calculation is ported from Stock Analyzer 10.55.
 Deploy the full atomic commit. Existing group permissions are unchanged. Admin
 can access Earnings immediately; grant the Earnings Report group permission to
 selected testers only after checking source coverage. No database schema change
-is required. No new Node production dependencies are required.
+is required. No new Node production dependencies are required. The optional Python yfinance adapter installs on npm postinstall; installation failure leaves the portal and XOOMAR fallback available.
 
-Automatic earnings dates are configurable separately from the already-configured
-historical price provider. Without an authorized calendar source, the beta can
-still work with user-provided verified earnings-date CSVs; it does not invent dates.
+Administrator personal research uses the desktop v10.55 automatic Yahoo Finance
+(yfinance) lookup and the XOOMAR fallback when history or upcoming dates are
+incomplete. No SEC contact email is required for that path. Personal research
+feeds are not enabled for subscriber groups without separate data permission.
+Without an authorized subscriber calendar source, users can import verified
+earnings-date CSVs; the site does not invent dates.
 
 ### Calendar-source settings (Render environment)
 - `WOLFTRADER_SEC_CONTACT`: a valid business contact email authorized for the SEC

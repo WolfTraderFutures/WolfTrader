@@ -70,7 +70,7 @@ const server=http.createServer(async(req,res)=>{
  }
  if(req.method==="POST"&&url==="/api/earnings"){
   if(req.headers["sec-fetch-site"]==="cross-site")return send(res,403,{error:"Cross-site request denied."});
-  try{const input=await body(req,1500000);return send(res,200,await earningsService.makeReport(input));}
+  try{const input=await body(req,1500000);return send(res,200,await earningsService.makeReport(input,{allowDesktopSources:req.wtAdmin===true}));}
   catch(e){return send(res,e.status||400,{error:e.message||"Earnings report unavailable."});}
  }
  if(req.method==="GET"&&url==="/api/candles"){

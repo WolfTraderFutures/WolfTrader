@@ -1,5 +1,9 @@
 "use strict";
-const {parseXoomar,parseFinnhub,parseSec,parseLicensed,gatherSources}=require("./earnings-calendar");
+const {event,parseXoomar,parseFinnhub,parseSec,parseLicensed,gatherSources}=require("./earnings-calendar");
+const {execFile}=require("node:child_process");
+const path=require("node:path"),fs=require("node:fs");
+const {promisify}=require("node:util");
+const runFile=promisify(execFile);
 const HOUR=3600000,cache=new Map(),pending=new Map();
 const MAX_CACHE=200;
 let secNext=0,xoomarNext=0;
@@ -31,15 +35,30 @@ function licensedProvider(key,label){
   const token=process.env[key+"_TOKEN"];return parseLicensed(await json(u,token?{Authorization:"Bearer "+token}:{}),symbol,label);
  }};
 }
+function xoomarSource(){
+ return {name:"XOOMAR",fetch:async(symbol,{today})=>{
+  const token=process.env.XOOMAR_API_KEY;await startSlot("XOOMAR",token?2200:6200);
+  const rows=parseXoomar(await json("https://xoomar.com/api/markets/earnings/"+encodeURIComponent(symbol),token?{"X-API-Key":token}:{}),symbol,today);
+  if(!rows.length)throw Error("No XOOMAR earnings dates.");
+  return rows;
+ }};
+}
+function yahooSource(){
+ return {name:"Yahoo Finance (via yfinance)",fetch:async(symbol)=>{
+  const local=path.join(__dirname,".earnings-venv",process.platform==="win32"?"Scripts/python.exe":"bin/python");
+  const python=process.env.EARNINGS_PYTHON|| (fs.existsSync(local)?local:"python3");
+  // No account or market-data secrets are needed by this subprocess.
+  const env={};for(const k of ["PATH","HOME","USERPROFILE","SYSTEMROOT","LANG","LC_ALL","TMPDIR","SSL_CERT_FILE","SSL_CERT_DIR","HTTPS_PROXY","HTTP_PROXY","NO_PROXY"])if(process.env[k])env[k]=process.env[k];
+  const {stdout}=await runFile(python,[path.join(__dirname,"earnings-yahoo.py"),symbol],{timeout:35000,maxBuffer:1024*1024,env});
+  const rows=JSON.parse(stdout.trim().split(/\r?\n/).at(-1));
+  if(!Array.isArray(rows)||!rows.length)throw Error("No Yahoo earnings dates.");
+  return rows.map(r=>event(r.date,r.timing,"Yahoo Finance (via yfinance)",r.status,r.timestamp,r.eps));
+ }};
+}
 function sources(){
  const providers=[];
- // A site operator enables these only where its data license permits this use.
- if(process.env.EARNINGS_XOOMAR_ENABLED==="true"){
-  providers.push({name:"XOOMAR",fetch:async(symbol,{today})=>{
-   const token=process.env.XOOMAR_API_KEY;await startSlot("XOOMAR",token?2200:6200);
-   return parseXoomar(await json("https://xoomar.com/api/markets/earnings/"+encodeURIComponent(symbol),token?{"X-API-Key":token}:{}),symbol,today);
-  }});
- }
+ // Subscriber data sources require permission for the intended use.
+ if(process.env.EARNINGS_XOOMAR_ENABLED==="true")providers.push(xoomarSource());
  if(process.env.FINNHUB_API_KEY&&process.env.EARNINGS_FINNHUB_ENABLED==="true"){
   providers.push({name:"Finnhub",fetch:async(symbol,{today,cutoff})=>{
    const future=new Date(Date.parse(today)+120*86400000).toISOString().slice(0,10);
@@ -72,8 +91,21 @@ function sources(){
  }
  return providers;
 }
-async function earningsEvents(symbol,options){
- const p=sources().map(src=>({name:src.name,fetch:(s,ctx)=>cacheProvider(src.name,s,ctx.cutoff,()=>src.fetch(s,ctx),options.refresh)}));
+// Mirror desktop v10.55: Yahoo first, XOOMAR when timed historical coverage
+// is sparse or the next release is missing. Personal research is admin-only.
+// Licensed providers remain available to authorized subscriber groups as before.
+async function earningsEvents(symbol,options,{configured=sources(),desktopYahoo=yahooSource(),desktopXoomar=xoomarSource()}={}){
+ const wrap=src=>({name:src.name,fetch:(s,ctx)=>cacheProvider(src.name,s,ctx.cutoff,()=>src.fetch(s,ctx),options.refresh)});
+ const p=configured.map(wrap);
+ if(options.allowDesktopSources===true){
+  const yahoo=wrap(desktopYahoo),ctx={today:options.today,cutoff:options.cutoff};
+  let rows=[],failure;
+  try{rows=await yahoo.fetch(symbol.replace(/\./g,"-"),ctx);}catch(e){failure=e;}
+  p.push({name:yahoo.name,fetch:async()=>{if(failure)throw failure;return rows;}});
+  const timed=rows.filter(r=>r.status==="reported"&&r.timing!=="unknown"&&r.date>=options.cutoff).length;
+  const upcoming=rows.some(r=>["scheduled","estimated"].includes(r.status)&&r.date>=options.today);
+  if((timed<(options.years||1)*3||!upcoming)&&!p.some(src=>src.name===desktopXoomar.name))p.push(wrap(desktopXoomar));
+ }
  const out=await gatherSources(symbol,p,options);
  if(!p.length)out.notes.push({provider:"Automatic sources",status:"No permitted provider configured; import a verified earnings-date CSV or ask the administrator to enable a licensed source.",count:0});
  return out;
