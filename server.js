@@ -6,6 +6,13 @@ if(!password||password.length<12){console.error("Set ACCESS_PASSWORD to a privat
 const accounts=require("./accounts.js");
 const market=require("./market-data.js");
 const historical=fs.readFileSync(path.join(__dirname,"historical.html"));
+const earnings=fs.readFileSync(path.join(__dirname,"earnings.html"));
+const earningsService=require("./earnings-service.js");
+const reportAssets={
+ "/report-shared.js":["application/javascript; charset=utf-8","report-shared.js"],
+ "/report-shared.css":["text/css; charset=utf-8","report-shared.css"],
+ "/earnings-ui.js":["application/javascript; charset=utf-8","earnings-ui.js"]
+};
 const charts=fs.readFileSync(path.join(__dirname,"charts.html"));
 const html=fs.readFileSync(path.join(__dirname,"index.html"));
 const bradley=fs.readFileSync(path.join(__dirname,"bradley.html"));
@@ -20,8 +27,9 @@ function homeFor(req){
  if(!req.wtAdmin)h=h.replace(/<a href="\/admin"[^>]*>Admin<\/a>/g,'');
  if(!req.wtBradley)h=h.replace(/<a class="tool" href="\/bradley">[\s\S]*?<\/a>/g,'');
  if(req.wtHistorical)h=h.replace('<div class="tools">','<div class="tools"><a class="tool" href="/historical"><div class="preview" aria-hidden="true"><svg viewBox="0 0 500 110" preserveAspectRatio="none"><path d="M0 83 L35 75 L65 80 L95 55 L125 62 L155 43 L185 58 L215 69 L245 46 L275 51 L305 30 L335 40 L365 20 L395 35 L425 24 L455 32 L500 9 L500 110 L0 110 Z" fill="#eabc67" opacity=".10"/><path d="M0 83 L35 75 L65 80 L95 55 L125 62 L155 43 L185 58 L215 69 L245 46 L275 51 L305 30 L335 40 L365 20 L395 35 L425 24 L455 32 L500 9" stroke="#eabc67" stroke-width="2.5" stroke-linejoin="round" fill="none" vector-effect="non-scaling-stroke"/></svg></div><h3>Historical Report</h3><p>Seasonality analysis and printable research reports.</p><span class="open">Open Historical Report <span aria-hidden="true">→</span></span></a>');
+ if(req.wtEarnings)h=h.replace('<div class="tools">','<div class="tools"><a class="tool" href="/earnings"><div class="preview" aria-hidden="true"><svg viewBox="0 0 500 110" preserveAspectRatio="none"><path d="M0 86 L45 78 L86 84 L120 66 L155 71 L195 55 L240 51 L250 15 L275 39 L320 35 L370 54 L410 26 L455 36 L500 19" fill="none" stroke="#eabc67" stroke-width="4"/><path d="M250 0 V110" stroke="#64bb8d" stroke-width="2" stroke-dasharray="6 5"/></svg></div><h3>Earnings Report</h3><p>Historical stock reactions to earnings, announcements and trading-session roadmaps.</p><span class="open">Open tool <span>→</span></span></a>');
  if(!req.wtCharts)h=h.replace(/<a class="tool" href="\/charts">[\s\S]*?<\/a>/g,'');
- if(!req.wtBradley&&!req.wtCharts&&!req.wtHistorical)h=h.replace('<div class="tools">','<div class="tools"><p>No research tools assigned yet.</p>');
+ if(!req.wtBradley&&!req.wtCharts&&!req.wtHistorical&&!req.wtEarnings)h=h.replace('<div class="tools">','<div class="tools"><p>No research tools assigned yet.</p>');
  if(req.wtPreview){
   const p=req.wtPreview;
   h=h.replace('<body>','<body><div style="padding:16px;background:#31304b;color:#fff;text-align:center"><strong>Tester dashboard preview: '+p.name+' ('+p.email+')</strong><p>'+(p.status||'Showing the modules assigned to this user.')+' · Preview only; administrator session unchanged.</p><a href="/admin" style="color:#eabc67">Return to Admin</a></div>');
@@ -44,9 +52,9 @@ function settings(s){
 }
 function summary(p,s){return {t:p.t,total:p.total,long:p.long,middle:p.middle,decl:p.decl,weightedLong:s.longWeight*(p.long+s.declWeight*p.decl),weightedMiddle:s.midWeight*p.middle};}
 const send=(res,status,obj)=>{res.writeHead(status,{"Content-Type":"application/json; charset=utf-8"});res.end(JSON.stringify(obj));};
-async function body(req){
+async function body(req,maxBytes=16384){
  if(!/^application\/json(?:;|$)/i.test(req.headers["content-type"]||""))throw Error("JSON body required.");
- let size=0,parts=[];for await(const chunk of req){size+=chunk.length;if(size>16384)throw Error("Request too large.");parts.push(chunk);}
+ let size=0,parts=[];for await(const chunk of req){size+=chunk.length;if(size>maxBytes)throw Error("Request too large.");parts.push(chunk);}
  return JSON.parse(Buffer.concat(parts).toString("utf8"));
 }
 let running=0;
@@ -56,8 +64,14 @@ const server=http.createServer(async(req,res)=>{
  if(req.method==="GET"&&url==="/wolftrader_logo.png"){res.writeHead(200,{"Content-Type":"image/png"});return res.end(brandLogo);}
  if(req.method==="GET"&&url==="/health")return send(res,200,{ok:true});
  try{if(!await accounts.handle(req,res,url))return;}catch(e){console.error("Account request failed",e.code||"request error");if(!res.headersSent)return send(res,400,{error:"Account request could not be completed."});return res.end();}
- if(req.method==="GET"&&(url==="/"||url==="/index.html"||url==="/admin/preview"||url==="/bradley"||url==="/bradley.html"||url==="/charts"||url==="/charts.html"||url==="/historical"||url==="/historical.html")){
-  res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"});if(url==="/historical"||url==="/historical.html")return res.end(historical);return res.end(branded(url==="/bradley"||url==="/bradley.html"?(req.wtAdmin?bradley:bradley.toString().replace(/<a href="\/admin"[^>]*>Admin<\/a>/g,'')):(url==="/charts"||url==="/charts.html")?charts:homeFor(req)));
+ if(req.method==="GET"&&Object.hasOwn(reportAssets,url)){const [type,file]=reportAssets[url];res.writeHead(200,{"Content-Type":type});return res.end(fs.readFileSync(path.join(__dirname,file)));}
+ if(req.method==="GET"&&(url==="/"||url==="/index.html"||url==="/admin/preview"||url==="/bradley"||url==="/bradley.html"||url==="/charts"||url==="/charts.html"||url==="/historical"||url==="/historical.html"||url==="/earnings"||url==="/earnings.html")){
+  res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"});if(url==="/earnings"||url==="/earnings.html")return res.end(earnings);if(url==="/historical"||url==="/historical.html")return res.end(historical);return res.end(branded(url==="/bradley"||url==="/bradley.html"?(req.wtAdmin?bradley:bradley.toString().replace(/<a href="\/admin"[^>]*>Admin<\/a>/g,'')):(url==="/charts"||url==="/charts.html")?charts:homeFor(req)));
+ }
+ if(req.method==="POST"&&url==="/api/earnings"){
+  if(req.headers["sec-fetch-site"]==="cross-site")return send(res,403,{error:"Cross-site request denied."});
+  try{const input=await body(req,1500000);return send(res,200,await earningsService.makeReport(input));}
+  catch(e){return send(res,e.status||400,{error:e.message||"Earnings report unavailable."});}
  }
  if(req.method==="GET"&&url==="/api/candles"){
   if(req.headers["sec-fetch-site"]==="cross-site")return send(res,403,{error:"Cross-site request denied."});
