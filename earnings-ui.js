@@ -3,11 +3,12 @@ const $=id=>document.getElementById(id);
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const pct=v=>typeof v==="number"&&Number.isFinite(v)?(100*v).toFixed(2)+"%":"—";
 const off=k=>k===0?"T0":k>0?"T+"+k:"T"+k;
+const timingLabel=t=>({before:"Before market open",after:"After market close",during:"During market hours",unknown:"Unknown announcement time"}[t]||"Unknown announcement time");
 const color=v=>v>0?"pos":v<0?"neg":"";
 let reportIdentity=null,priceCache=null,eventCSV=null,lastReport=null,requestVersion=0;
 const title=(name)=>esc(reportIdentity.symbol+" — "+name);
 function table(name,headers,rows,note=""){
- const cells=rows.map(r=>'<tr'+(r.current?' class="current"':'')+'>'+r.values.map(c=>'<td class="'+(c.color||'')+'">'+esc(c.value??c)+'</td>').join('')+'</tr>').join("");
+ const cells=rows.map(r=>'<tr'+(r.current?' class="current"':'')+'>'+r.values.map(c=>'<td class="'+(c.color||'')+'">'+(c.highlight?'<strong style="display:inline-block;border:1px solid currentColor;border-radius:4px;padding:3px 7px">':'')+esc(c.value??c)+(c.highlight?'</strong>':'')+'</td>').join('')+'</tr>').join("");
  return '<section class="panel"><h2>'+title(name)+'</h2>'+(note?'<p>'+esc(note)+'</p>':'')+'<table><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+cells+'</tbody></table></section>';
 }
 const val=(v,fmt=pct)=>({value:fmt(v),color:color(v)});
@@ -25,7 +26,7 @@ function axisRange(data,min=null,max=null){
 function chart(name,points,{note="",min=null,max=null,overlay=[],probability=false,bars=false,reversal=false,trade=null}={}){
  const st=lastReport.study,count=points.length,wide=count>21;
  const dual=!bars&&overlay.some(x=>typeof x[1]==="number"&&Number.isFinite(x[1]));
- const W=Math.max(980,count*(wide?(bars?42:31):48)+170),H=wide?490:420,L=86,R=dual?92:46,T=bars?88:64,B=wide?143:79;
+ const W=Math.max(980,count*(wide?(bars?42:31):48)+170),H=wide?490:420,L=86,R=dual?92:46,T=trade?112:bars?88:76,B=wide?143:79;
  let [low,high]=axisRange(points,min,max);const [rightLow,rightHigh]=axisRange(overlay);
  if(trade){const pad=(high-low)*.28;low-=pad;high+=pad;}
  const first=points[0]?.[0]??-20,last=points.at(-1)?.[0]??20;
@@ -75,16 +76,17 @@ function chart(name,points,{note="",min=null,max=null,overlay=[],probability=fal
   }
   svg.push('<text x="'+L+'" y="17" font-size="13" font-weight="600" fill="'+blue+'">Historical average price (%)'+(dual?" — left axis":"")+'</text>');
   if(dual)svg.push('<text x="'+(W-R)+'" y="17" text-anchor="end" font-size="13" font-weight="600" fill="'+gold+'">Current price path (%) — right axis</text>');
-  if(trade)svg.push('<text x="'+(W-R)+'" y="17" text-anchor="end" font-size="13" font-weight="700" fill="currentColor">'+esc("Win "+pct(trade.win)+" · Avg return "+pct(trade.mean)+" · N="+trade.n)+'</text>');
+  if(trade){svg.push('<text x="'+L+'" y="43" font-size="19" font-weight="750" fill="currentColor">'+esc("Win rate: "+pct(trade.win))+'</text>');svg.push('<text x="'+L+'" y="66" font-size="19" font-weight="750" fill="currentColor">'+esc("Average trade return: "+pct(trade.mean))+'</text>');}
  }
- if(today){const x=X(Number(today[0]));svg.push('<line x1="'+x+'" x2="'+x+'" y1="'+T+'" y2="'+(H-B)+'" stroke="'+gold+'" stroke-width="2"/><text x="'+Math.min(W-R-46,x+5)+'" y="'+(bars?17:44)+'" fill="'+gold+'" font-size="12" font-weight="700">Today</text>');}
- return '<section class="panel"><h2>'+title(name)+'</h2>'+(note?'<p>'+esc(note)+'</p>':'')+(bars&&wide?'<p>Scroll horizontally to read every session and value at full size.</p>':'')+'<svg viewBox="0 0 '+W+' '+H+'" width="100%" style="min-width:'+(bars&&wide?W:0)+'px" role="img" aria-label="'+title(name)+'" xmlns="http://www.w3.org/2000/svg">'+svg.join("")+'</svg></section>';
+ if(st.focus_event&&first<=0&&last>=0)svg.push('<text x="'+X(0)+'" y="'+(T-8)+'" text-anchor="middle" font-size="12" font-weight="700" fill="#40aa76">Earnings reaction (T0)</text>');
+ if(today){const x=X(Number(today[0]));svg.push('<line x1="'+x+'" x2="'+x+'" y1="'+T+'" y2="'+(H-B)+'" stroke="'+gold+'" stroke-width="2"/><text x="'+x+'" y="'+(T-24)+'" text-anchor="middle" fill="'+gold+'" font-size="12" font-weight="700">Today</text>');}
+ return '<section class="panel"><h2>'+title(name)+'</h2>'+(note?'<p>'+esc(note)+'</p>':'')+(st.focus_event?'<p><strong>Announcement:</strong> '+esc(st.focus_event.date+' · '+timingLabel(st.focus_event.timing))+' | <strong>Reaction (T0):</strong> '+esc(st.focus_event.reaction||'Unknown')+'</p>':'')+(bars&&wide?'<p>Scroll horizontally to read every session and value at full size.</p>':'')+'<svg viewBox="0 0 '+W+' '+H+'" width="100%" style="min-width:'+(bars&&wide?W:0)+'px" role="img" aria-label="'+title(name)+'" xmlns="http://www.w3.org/2000/svg">'+svg.join("")+'</svg></section>';
 }
 function efficiencyPanel(name,data,st){
  const e=data.efficiency;if(!e)return "";
  const day=k=>st.roadmap[k]?st.roadmap[k]+" ("+off(k)+")":off(k);
- const definitions=[["Highest probability · Long","probabilityLong"],["Highest probability · Short","probabilityShort"],["Best average return · Long","returnLong"],["Best average return · Short","returnShort"]];
- const rows=definitions.map(([label,key])=>{const w=e.winners[key];return row(w?[label,day(w.entry),day(w.exit),pct(w.win),val(w.mean),val(w.best),val(w.worst),w.n]:[label,"—","—","—","—","—","—",0]);});
+ const definitions=[["Best average return · Long","returnLong"],["Best average return · Short","returnShort"],["Highest probability · Long","probabilityLong"],["Highest probability · Short","probabilityShort"]];
+ const rows=definitions.map(([label,key])=>{const w=e.winners[key];return row(w?[label,day(w.entry),day(w.exit),{value:pct(w.win),highlight:key.startsWith("probability")},{...val(w.mean),highlight:key.startsWith("return")},val(w.best),val(w.worst),w.n]:[label,"—","—","—","—","—","—",0]);});
  return table(name+" — Earnings Efficiency Test",["Ranking","Entry close","Exit close","Win %","Average return","Best trade","Worst trade","N"],rows,e.pairs+" entry/exit pairs tested on "+e.n+" identical complete historical windows. Dates align to the displayed earnings reaction date. Long = buy then sell; short = short then cover. Return rankings favor earlier entry when average returns differ from the exact best by no more than 0.01 percentage point (one basis point). Probability ranks retain their exact win-rate ordering. In-sample rankings, not forecasts; before fees and borrow costs.");
 }
 function efficiencyCharts(name,data,st){
@@ -108,7 +110,7 @@ function cohort(name,data){
  chart(name+" — Mean Daily Return",data.daily.map(([k,v])=>[k,v.mean]),{bars:true,note:"Green = positive; red = negative. Values printed on every available bar."})+
  efficiencyCharts(name,data,st)+
  efficiencyPanel(name,data,st)+
- table(name+" — Daily Roadmap",["Trading date","Session","N","Up","Average return","Reversal","Reversal N"],dayRows,"Dates are for the displayed earnings reaction. T0 = reaction session. Highlight marks today. Reversal requires two nonzero consecutive returns.")+
+ table(name+" — Daily Roadmap",["Trading date","Session","N","Up","Average return","Reversal","Reversal N"],dayRows,"Dates are for the displayed earnings reaction. T0 = reaction session: same session for before-open releases, next trading session for after-close releases. Highlight marks today. Reversal requires two nonzero consecutive returns.")+
  chart(name+" — Reversal Probability",data.daily.map(([k,v,rev])=>[k,rev]),{min:0,max:1,probability:true,bars:true,reversal:true})+
  table(name+" — Run-up and Return Horizons",["Horizon","N","Up","Average return","Median","Low","High"],horizon,"Pre-event windows end at T−1; post-event windows begin at the T0 close. Overnight gaps are attributed only to timed before-open and after-close releases.");
 }
@@ -121,10 +123,10 @@ function render(result,symbol,priceSource){
  $('focus').querySelector('[value="upcoming"]').textContent="Upcoming earnings"+(upcoming?" — "+upcoming.date:"");
  reportIdentity={symbol,period:"Earnings Report",type:"Earnings Research",source:symbol+" · "+priceSource+" · "+st.start+" to "+st.latest,coverage:st.valid_bars+" daily prices · "+st.rows.length+" usable events · "+result.calendarSource};
  const exclude=new Map(st.excluded.map(e=>[e.date,e.reason]));
- const calendarRows=st.calendar.map(e=>row([e.date,e.reaction||"—",e.timing,e.status,e.sources?.join(", ")||e.source,exclude.get(e.date)||((e.date_conflict||e.timing_conflict)?"Disputed; review required":e.status==="reported"&&st.rows.some(r=>r.date===e.date)?"Used":"Not in study")]));
+ const calendarRows=st.calendar.map(e=>row([e.date,e.reaction||"—",timingLabel(e.timing),e.status,e.sources?.join(", ")||e.source,exclude.get(e.date)||((e.date_conflict||e.timing_conflict)?"Disputed; review required":e.status==="reported"&&st.rows.some(r=>r.date===e.date)?"Used":"Not in study")]));
  let html='<div class="cards">'+[["Usable releases",st.rows.length],["Confirmed dated releases",actual.reported],["Timed releases",actual.timed],["Proxy dates",actual.proxies]].map(([k,v])=>'<div class="metric">'+esc(k)+'<b>'+esc(v)+'</b></div>').join("")+'</div>';
  if(result.approximateFallback||st.include_unknown)html+='<section class="panel methodology"><h2>Approximate event study</h2><p>Includes date-only releases or filing-date proxies. They are not verified release reactions. Disputed dates remain excluded; earnings-attributed overnight gaps are suppressed for proxies.</p></section>';
- html+='<section class="panel"><h2>'+title("Roadmap Focus")+'</h2><p>'+esc(p?"Earnings release: "+p.date+" · "+p.status+" · "+p.timing+" · Reaction session: "+p.reaction:"No earnings date available for the selected focus")+'</p><p>'+esc(position?"WE ARE HERE — "+st.today+" ("+off(+position[0])+")":"Current trading session outside the focus window")+'</p></section>';
+ html+='<section class="panel"><h2>'+title("Roadmap Focus")+'</h2><p>'+esc(p?"Earnings release: "+p.date+" · "+p.status+" · "+timingLabel(p.timing)+" · Reaction session (T0): "+p.reaction:"No earnings date available for the selected focus")+'</p><p>'+esc(position?"WE ARE HERE — "+st.today+" ("+off(+position[0])+")":"Current trading session outside the focus window")+'</p></section>';
  if(st.rows.length){html+=cohort("All earnings",result.all);if(st.rows.length>10)html+=cohort("Most recent 10 earnings",result.recent);}
  else html+='<section class="panel"><h2>No usable earnings releases</h2><p>No statistical results are available—not zero returns. See Provider Status and the calendar audit below; use Refresh Sources to retry or import verified earnings dates.</p></section>';
  html+=table("Earnings Calendar and Release Audit",["Release date","Reaction session","Timing","Status","Source(s)","Disposition"],calendarRows,"Dates are deduplicated and labelled by provenance. Filing-date proxies and estimates are not verified announcements.");
