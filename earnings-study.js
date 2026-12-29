@@ -125,6 +125,13 @@ function efficiency(rows,window){
    }
   }
  }
+ // Rebase each selected underlying-price composite at its own entry close.
+ // The long exit value equals its average trade return; for short it is the
+ // negative of the average short return. No new samples are introduced.
+ for(const item of Object.values(winners))if(item){
+  item.path=[];
+  for(let k=-window;k<=window;k++)item.path.push([k,full.reduce((sum,r)=>sum+(1+r.path[k])/(1+r.path[item.entry])-1,0)/full.length]);
+ }
  return {n:full.length,pairs,winners};
 }
 module.exports={sessionForEvent,buildStudy,summarize,stats,efficiency};
