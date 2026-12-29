@@ -1,5 +1,5 @@
 "use strict";
-const {buildStudy,summarize}=require("./earnings-study");
+const {buildStudy,summarize,efficiency}=require("./earnings-study");
 const {event}=require("./earnings-calendar");
 const {earningsEvents}=require("./earnings-providers");
 const exchange=require("./exchange-sessions");
@@ -38,7 +38,7 @@ async function makeReport(input,{now=new Date(),getEvents=earningsEvents,allowDe
   }
   // Never silently blend approximate and strict results. Complete cohort/path
   // stats and recent 10 use the same v10.55 engine.
-  return {study,all:summarize(study.rows,window),recent:summarize(study.rows.slice(-10),window),approximateFallback,calendarAudit:calendar.audit,providerNotes:calendar.notes,coverage:calendar.coverage,calendarSource:exchange.source};
+  return {study,all:{...summarize(study.rows,window),efficiency:efficiency(study.rows,window)},recent:{...summarize(study.rows.slice(-10),window),efficiency:efficiency(study.rows.slice(-10),window)},approximateFallback,calendarAudit:calendar.audit,providerNotes:calendar.notes,coverage:calendar.coverage,calendarSource:exchange.source};
  }finally{active--;}
 }
 module.exports={makeReport};

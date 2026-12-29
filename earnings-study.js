@@ -105,4 +105,26 @@ function summarize(rows,window){
  }
  return {ladder,daily,curve,n:rows.length,full_n:full.length,relative:range(-window,window,k=>stats(rows.map(r=>r.relative[k])))};
 }
-module.exports={sessionForEvent,buildStudy,summarize,stats};
+// Compare all close-to-close entry/exit pairs using the same complete-window
+// cohort. A short uses simple price P&L relative to entry (no fees/borrow).
+// All results are in-sample descriptive rankings, not forward-tested signals.
+function efficiency(rows,window){
+ const full=rows.filter(r=>{for(let k=-window;k<=window;k++)if(!finite(r.path[k])||1+r.path[k]<=0)return false;return true;});
+ const winners={probabilityLong:null,probabilityShort:null,returnLong:null,returnShort:null};
+ const better=(a,b,primary)=>!b||a[primary]>b[primary]+1e-12||Math.abs(a[primary]-b[primary])<=1e-12&&(a[primary==="win"?"mean":"win"]>b[primary==="win"?"mean":"win"]+1e-12||Math.abs(a[primary==="win"?"mean":"win"]-b[primary==="win"?"mean":"win"])<=1e-12&&(a.exit-a.entry<b.exit-b.entry||a.exit-a.entry===b.exit-b.entry&&a.entry<b.entry));
+ if(!full.length)return {n:0,pairs:0,winners};
+ let pairs=0;
+ for(let entry=-window;entry<window;entry++)for(let exit=entry+1;exit<=window;exit++){
+  pairs++;
+  const changes=full.map(r=>(1+r.path[exit])/(1+r.path[entry])-1);
+  for(const [name,sign] of [["Long",1],["Short",-1]]){
+   const s=stats(changes.map(v=>Math.abs(v)<1e-12?0:sign*v));
+   const item={entry,exit,n:s.n,win:s.up,mean:s.mean,median:s.median,best:s.high,worst:s.low,flat:s.flat};
+   for(const [prefix,metric] of [["probability","win"],["return","mean"]]){
+    const key=prefix+name;if(better(item,winners[key],metric))winners[key]=item;
+   }
+  }
+ }
+ return {n:full.length,pairs,winners};
+}
+module.exports={sessionForEvent,buildStudy,summarize,stats,efficiency};

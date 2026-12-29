@@ -12,34 +12,78 @@ function table(name,headers,rows,note=""){
 }
 const val=(v,fmt=pct)=>({value:fmt(v),color:color(v)});
 const row=(values,current=false)=>({values,current});
-function chart(name,points,{note="",min=null,max=null,overlay=[],probability=false}={}){
- const W=980,H=330,L=76,R=25,T=24,B=54;
- const all=[...points,...overlay].filter(x=>typeof x[1]==="number"&&Number.isFinite(x[1]));
+function dateLabel(date){if(!date)return "—";const [y,m,d]=date.split("-");return Number(m)+"/"+Number(d)+"/"+y.slice(2);}
+function axisRange(data,min=null,max=null){
+ const nums=data.map(x=>x[1]).filter(v=>typeof v==="number"&&Number.isFinite(v));
+ let lo=min??Math.min(0,...nums),hi=max??Math.max(0,...nums);
+ if(hi===lo){lo-=.01;hi+=.01;}
+ const pad=(hi-lo)*.10;
+ if(min===null&&lo<0)lo-=pad;
+ if(max===null&&hi>0)hi+=pad;
+ return [lo,hi];
+}
+function chart(name,points,{note="",min=null,max=null,overlay=[],probability=false,bars=false,reversal=false}={}){
+ const st=lastReport.study,count=points.length,wide=count>21;
+ const dual=!bars&&overlay.some(x=>typeof x[1]==="number"&&Number.isFinite(x[1]));
+ const W=Math.max(980,count*(wide?27:48)+170),H=wide?445:400,L=86,R=dual?92:46,T=bars?80:58,B=wide?114:79;
+ const [low,high]=axisRange(points,min,max),[rightLow,rightHigh]=axisRange(overlay);
  const first=points[0]?.[0]??-20,last=points.at(-1)?.[0]??20;
- let low=min??Math.min(0,...all.map(x=>x[1])),high=max??Math.max(0,...all.map(x=>x[1]));
- if(high===low){high+=.01;low-=.01;}
- const X=k=>L+(W-L-R)*(k-first)/(last-first||1),Y=v=>T+(H-T-B)*(high-v)/(high-low);
+ const step=(W-L-R)/Math.max(1,last-first+1);
+ const X=k=>L+step*(k-first+.5),Y=v=>T+(H-T-B)*(high-v)/(high-low),Y2=v=>T+(H-T-B)*(rightHigh-v)/(rightHigh-rightLow);
  const svg=[];
- for(let i=0;i<=4;i++){const v=low+(high-low)*i/4;svg.push('<line x1="'+L+'" y1="'+Y(v)+'" x2="'+(W-R)+'" y2="'+Y(v)+'" stroke="#687a8d" opacity=".45"/><text x="'+(L-9)+'" y="'+(Y(v)+4)+'" text-anchor="end" fill="currentColor" font-size="12">'+pct(v)+'</text>');}
- for(let k=first;k<=last;k++)if(k===first||k===last||k===0||k%5===0)svg.push('<text x="'+X(k)+'" y="'+(H-25)+'" text-anchor="middle" font-size="12" fill="currentColor">'+off(k)+'</text>');
- function series(arr,stroke){let path="",previous=false;for(const [k,v] of arr){if(typeof v!=="number"||!Number.isFinite(v)){previous=false;continue;}path+=(previous?" L":" M")+X(k)+" "+Y(v);previous=true;}if(path)svg.push('<path d="'+path+'" fill="none" stroke="'+stroke+'" stroke-width="3"/>');}
+ const blue="#4f94ff",gold="#d3a01b";
+ for(let i=0;i<=4;i++){
+  const v=low+(high-low)*i/4;
+  svg.push('<line x1="'+L+'" y1="'+Y(v)+'" x2="'+(W-R)+'" y2="'+Y(v)+'" stroke="#687a8d" opacity=".40"/><text x="'+(L-9)+'" y="'+(Y(v)+4)+'" text-anchor="end" fill="'+(dual?blue:"currentColor")+'" font-size="12">'+pct(v)+'</text>');
+  if(dual){const q=rightLow+(rightHigh-rightLow)*i/4;svg.push('<text x="'+(W-R+9)+'" y="'+(Y2(q)+4)+'" text-anchor="start" fill="'+gold+'" font-size="12">'+pct(q)+'</text>');}
+ }
+ // Every bar has an actual trading date; session offsets are secondary.
+ for(let k=first;k<=last;k++){
+  const d=dateLabel(st.roadmap[k]),x=X(k),y=H-B+16;
+  if(wide)svg.push('<g transform="translate('+x+' '+y+') rotate(-60)"><text text-anchor="end" font-size="12" font-weight="600" fill="currentColor">'+esc(d)+'</text><text y="13" text-anchor="end" font-size="10" fill="currentColor" opacity=".8">'+off(k)+'</text></g>');
+  else svg.push('<text x="'+x+'" y="'+y+'" text-anchor="middle" font-size="12" font-weight="600" fill="currentColor">'+esc(d)+'</text><text x="'+x+'" y="'+(y+15)+'" text-anchor="middle" font-size="10" fill="currentColor" opacity=".8">'+off(k)+'</text>');
+ }
  if(probability)svg.push('<line x1="'+L+'" x2="'+(W-R)+'" y1="'+Y(.5)+'" y2="'+Y(.5)+'" stroke="#8093aa" stroke-dasharray="4 5"/>');
- svg.push('<line x1="'+X(0)+'" x2="'+X(0)+'" y1="'+T+'" y2="'+(H-B)+'" stroke="#40aa76" stroke-width="2" stroke-dasharray="5 4"/>');
- const today=Object.entries(lastReport.study.roadmap).find(([,v])=>v===lastReport.study.today);
- if(today)svg.push('<line x1="'+X(Number(today[0]))+'" x2="'+X(Number(today[0]))+'" y1="'+T+'" y2="'+(H-B)+'" stroke="#d3a01b" stroke-width="2"/><text x="'+Math.min(W-100,X(Number(today[0]))+5)+'" y="16" fill="#d3a01b" font-size="12">Today</text>');
- series(points,"#4f94ff");series(overlay,"#e8a53b");
- return '<section class="panel"><h2>'+title(name)+'</h2>'+(note?'<p>'+esc(note)+'</p>':'')+'<svg viewBox="0 0 '+W+' '+H+'" width="100%" role="img" aria-label="'+title(name)+'" xmlns="http://www.w3.org/2000/svg">'+svg.join("")+'</svg></section>';
+ else if(low<=0&&high>=0)svg.push('<line x1="'+L+'" x2="'+(W-R)+'" y1="'+Y(0)+'" y2="'+Y(0)+'" stroke="#8093aa" stroke-width="1.2"/>');
+ if(first<=0&&last>=0)svg.push('<line x1="'+X(0)+'" x2="'+X(0)+'" y1="'+T+'" y2="'+(H-B)+'" stroke="#40aa76" stroke-width="2" stroke-dasharray="5 4"/>');
+ const today=Object.entries(st.roadmap).find(([,v])=>v===st.today);
+ if(bars){
+  const zero=Y(0),bw=Math.min(44,step*.72);
+  for(const [k,v] of points){
+   if(typeof v!=="number"||!Number.isFinite(v))continue;
+   const x=X(k),y=Y(v),negative=v<0,ink=reversal?"#718cc6":(probability?v>=.5:v>=0)?"#26b087":"#d85867";
+   svg.push('<rect class="earnings-bar" x="'+(x-bw/2)+'" y="'+Math.min(y,zero)+'" width="'+bw+'" height="'+Math.max(1,Math.abs(zero-y))+'" rx="1.5" fill="'+ink+'"><title>'+esc(dateLabel(st.roadmap[k])+" · "+off(k)+" · "+pct(v))+'</title></rect>');
+   const labelY=negative?y+13:y-6;
+   const rotate=count>31?' transform="rotate(-65 '+x+' '+labelY+')"':'';
+   svg.push('<text class="bar-value" x="'+x+'" y="'+labelY+'"'+rotate+' text-anchor="'+(count>31?"start":"middle")+'" font-size="11" font-weight="600" fill="currentColor">'+pct(v)+'</text>');
+  }
+ }else{
+  function series(arr,stroke,scale){let path="",previous=false;for(const [k,v] of arr){if(typeof v!=="number"||!Number.isFinite(v)){previous=false;continue;}path+=(previous?" L":" M")+X(k)+" "+scale(v);previous=true;}if(path)svg.push('<path d="'+path+'" fill="none" stroke="'+stroke+'" stroke-width="3"/>');}
+  series(points,blue,Y);if(dual)series(overlay,gold,Y2);
+  svg.push('<text x="'+L+'" y="17" font-size="13" font-weight="600" fill="'+blue+'">Historical average (%)'+(dual?" — left axis":"")+'</text>');
+  if(dual)svg.push('<text x="'+(W-R)+'" y="17" text-anchor="end" font-size="13" font-weight="600" fill="'+gold+'">Current price path (%) — right axis</text>');
+ }
+ if(today){const x=X(Number(today[0]));svg.push('<line x1="'+x+'" x2="'+x+'" y1="'+T+'" y2="'+(H-B)+'" stroke="'+gold+'" stroke-width="2"/><text x="'+Math.min(W-R-46,x+5)+'" y="'+(bars?17:44)+'" fill="'+gold+'" font-size="12" font-weight="700">Today</text>');}
+ return '<section class="panel"><h2>'+title(name)+'</h2>'+(note?'<p>'+esc(note)+'</p>':'')+'<svg viewBox="0 0 '+W+' '+H+'" width="100%" style="min-width:'+(bars&&count>41?Math.min(W,1550):0)+'px" role="img" aria-label="'+title(name)+'" xmlns="http://www.w3.org/2000/svg">'+svg.join("")+'</svg></section>';
+}
+function efficiencyPanel(name,data,st){
+ const e=data.efficiency;if(!e)return "";
+ const day=k=>st.roadmap[k]?st.roadmap[k]+" ("+off(k)+")":off(k);
+ const definitions=[["Highest probability · Long","probabilityLong"],["Highest probability · Short","probabilityShort"],["Best average return · Long","returnLong"],["Best average return · Short","returnShort"]];
+ const rows=definitions.map(([label,key])=>{const w=e.winners[key];return row(w?[label,day(w.entry),day(w.exit),pct(w.win),val(w.mean),val(w.best),val(w.worst),w.n]:[label,"—","—","—","—","—","—",0]);});
+ return table(name+" — Earnings Efficiency Test",["Ranking","Entry close","Exit close","Win %","Average return","Best trade","Worst trade","N"],rows,e.pairs+" entry/exit pairs tested on "+e.n+" identical complete historical windows. Dates align to the displayed earnings reaction date. Long = buy then sell; short = short then cover. In-sample rankings, not forecasts; before fees and borrow costs.");
 }
 function cohort(name,data){
- const st=lastReport.study,dayRows=data.daily.map(([k,s,rev,n])=>row([off(k),st.roadmap[k]||"—",s.n,val(s.up),val(s.mean),pct(rev),n],st.roadmap[k]===st.today));
+ const st=lastReport.study,dayRows=data.daily.map(([k,s,rev,n])=>row([st.roadmap[k]||"—",off(k),s.n,val(s.up),val(s.mean),pct(rev),n],st.roadmap[k]===st.today));
  const horizon=data.ladder.map(([label,s])=>row([label,s.n,val(s.up),val(s.mean),val(s.median),val(s.low),val(s.high)]));
  const current=Object.entries(st.overlay).map(([k,v])=>[+k,v]).sort((a,b)=>a[0]-b[0]);
  return '<h1>'+esc(name)+' · '+data.n+' usable releases</h1>'+
- table(name+" — Daily Roadmap",["Session","Calendar date","N","Up","Average return","Reversal","Reversal N"],dayRows,"T0 = reaction session. Yellow row marks today. Reversal requires two nonzero consecutive returns.")+
- chart(name+" — Average Cumulative Path",data.curve.map(([k,v])=>[k,v.mean]),{note:data.full_n+" complete-window releases · blue = historical average; gold = current price path (completed sessions only)",overlay:current})+
- chart(name+" — Daily Up Probability",data.daily.map(([k,v])=>[k,v.up]),{min:0,max:1,probability:true})+
- chart(name+" — Mean Daily Return",data.daily.map(([k,v])=>[k,v.mean]))+
- chart(name+" — Reversal Probability",data.daily.map(([k,v,rev])=>[k,rev]),{min:0,max:1,probability:true})+
+ efficiencyPanel(name,data,st)+
+ table(name+" — Daily Roadmap",["Trading date","Session","N","Up","Average return","Reversal","Reversal N"],dayRows,"Dates are for the displayed earnings reaction. T0 = reaction session. Highlight marks today. Reversal requires two nonzero consecutive returns.")+
+ chart(name+" — Average Cumulative Path",data.curve.map(([k,v])=>[k,v.mean]),{note:data.full_n+" complete-window releases · Blue = historical average (left axis); gold = current completed price path (right axis when present). Independent scales; compare shapes, not relative magnitudes.",overlay:current})+
+ chart(name+" — Daily Up Probability",data.daily.map(([k,v])=>[k,v.up]),{min:0,max:1,probability:true,bars:true,note:"Green = at least 50% up; red = below 50%. Values printed on every available bar."})+
+ chart(name+" — Mean Daily Return",data.daily.map(([k,v])=>[k,v.mean]),{bars:true,note:"Green = positive; red = negative. Values printed on every available bar."})+
+ chart(name+" — Reversal Probability",data.daily.map(([k,v,rev])=>[k,rev]),{min:0,max:1,probability:true,bars:true,reversal:true})+
  table(name+" — Run-up and Return Horizons",["Horizon","N","Up","Average return","Median","Low","High"],horizon,"Pre-event windows end at T−1; post-event windows begin at the T0 close. Overnight gaps are attributed only to timed before-open and after-close releases.");
 }
 function render(result,symbol,priceSource){
@@ -50,7 +94,7 @@ function render(result,symbol,priceSource){
  const calendarRows=st.calendar.map(e=>row([e.date,e.reaction||"—",e.timing,e.status,e.sources?.join(", ")||e.source,exclude.get(e.date)||((e.date_conflict||e.timing_conflict)?"Disputed; review required":e.status==="reported"&&st.rows.some(r=>r.date===e.date)?"Used":"Not in study")]));
  let html='<div class="cards">'+[["Usable releases",st.rows.length],["Confirmed dated releases",actual.reported],["Timed releases",actual.timed],["Proxy dates",actual.proxies]].map(([k,v])=>'<div class="metric">'+esc(k)+'<b>'+esc(v)+'</b></div>').join("")+'</div>';
  if(result.approximateFallback||st.include_unknown)html+='<section class="panel methodology"><h2>Approximate event study</h2><p>Includes date-only releases or filing-date proxies. They are not verified release reactions. Disputed dates remain excluded; earnings-attributed overnight gaps are suppressed for proxies.</p></section>';
- html+='<section class="panel"><h2>'+title("Roadmap Focus")+'</h2><p>'+esc(p?p.date+" · "+p.status+" · "+p.timing+" · reaction "+p.reaction:"No verified or estimated focus date")+'</p><p>'+esc(position?"WE ARE HERE — "+off(+position[0]):"Current trading session outside the focus window")+'</p></section>';
+ html+='<section class="panel"><h2>'+title("Roadmap Focus")+'</h2><p>'+esc(p?"Earnings release: "+p.date+" · "+p.status+" · "+p.timing+" · Reaction session: "+p.reaction:"No verified or estimated focus date")+'</p><p>'+esc(position?"WE ARE HERE — "+st.today+" ("+off(+position[0])+")":"Current trading session outside the focus window")+'</p></section>';
  if(st.rows.length)html+=cohort("All earnings",result.all)+cohort("Most recent 10",result.recent);
  else html+='<section class="panel"><h2>No usable earnings releases</h2><p>No statistical results are available—not zero returns. See Provider Status and the calendar audit below; use Refresh Sources to retry or import verified earnings dates.</p></section>';
  html+=table("Earnings Calendar and Release Audit",["Release date","Reaction session","Timing","Status","Source(s)","Disposition"],calendarRows,"Dates are deduplicated and labelled by provenance. Filing-date proxies and estimates are not verified announcements.");
