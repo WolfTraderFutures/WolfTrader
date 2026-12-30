@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WolfTrader | Lunar Cycle Analysis</title><link rel="stylesheet" href="/report-shared.css"><link rel="stylesheet" href="/lunar-cycle.css"><script defer src="/lunar-cycle-ui.js"></script></head>
+<body><main>
+<header class="lc-header"><div><a class="portal-home" href="/">← Home</a><h1>Lunar Cycle Analysis <span class="build-version">V1.0 Beta</span></h1><p>Historical stock performance by lunar phase and zodiac position</p></div><div class="lc-brand"><img src="/wolftrader_logo.png" alt="WolfTrader Futures"><button id="theme" type="button">Light mode</button></div></header>
+<form id="settings" class="controls lc-controls">
+<label>Stock symbol<input id="symbol" name="symbol" required maxlength="15" value="MU" autocomplete="off" spellcheck="false"></label>
+<label>History<select name="years"><option>1</option><option>3</option><option>5</option><option selected>10</option><option>15</option><option>20</option></select></label>
+<label>Phase resolution<select name="step"><option value="5">5°</option><option value="10">10°</option><option value="15" selected>15°</option><option value="30">30°</option><option value="45">45°</option><option value="90">90°</option></select></label>
+<label>Minimum trades<select name="minSamples"><option selected>10</option><option>20</option><option>30</option><option>50</option></select></label>
+<label>Maximum segment<select name="maximumSpan"><option value="359" selected>Any (&lt;360°)</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option><option value="330">330°</option></select></label>
+<label>Upcoming dates<select name="count"><option>3</option><option selected>6</option><option>12</option></select></label>
+<button id="run" class="primary" type="submit">Analyze stock</button>
+</form>
+<p id="status" class="status" role="status" aria-live="polite">Enter a U.S. stock or ETF ticker to calculate both cycles.</p>
+<div id="report" hidden>
+<div id="summary" class="panel lc-summary"></div>
+<div class="lc-toolbar controls"><div class="lc-tabs" role="group" aria-label="Cycle type"><button id="phase-tab" type="button" aria-pressed="true">◐ Lunar phases</button><button id="zodiac-tab" type="button" aria-pressed="false">♈ Zodiac signs</button></div><div class="lc-actions"><label class="lc-check"><input type="checkbox" id="current" checked> Current price path</label><button id="csv" type="button">Download CSV</button><button id="print" type="button">Print / PDF</button></div></div>
+<div id="phase-report"></div><div id="zodiac-report" hidden></div>
+<section class="panel methodology"><h2>Calculation methodology</h2><p>Both cycles use the shared tropical, geocentric lunar ephemeris. Lunar phase is Moon minus Sun longitude; zodiac position is Moon longitude. Prices are sampled at the first completed NYSE session close on or after each angular boundary, including scheduled early closes. Weekends and holidays are not invented. No interpolation of stock prices. Zodiac boundaries are fixed at 30°.</p><p>Each efficiency test searches all allowed contiguous segments, including windows crossing the cycle boundary. Same-close entries and exits are excluded. Missing sessions invalidate affected observations. Win rate counts strictly positive gross returns; short return is the negative of the underlying simple return. Ties use the other metric, then sample count, then shorter span. The historical path uses complete observed cycles; optimized segment paths use their own trade cohorts.</p><p>Upcoming dates are astronomical crossings and their first eligible market closes, not price forecasts. Historical optimization can overfit. The chronological holdout chooses windows on the first 80% of complete cycles, then evaluates those fixed windows on the remaining 20%. Gross price returns exclude costs, dividends, borrow and slippage; provider adjustments may vary.</p></section>
+</div></main></body></html>
