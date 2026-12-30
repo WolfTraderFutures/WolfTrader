@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wolf Trader | Lunar Calendar</title><link rel="stylesheet" href="/lunar.css"></head>
+<body><main>
+<header><div><a class="home" href="/">← Home</a><h1>Lunar Calendar <small>V1.0.0</small></h1><p>Moon signs, phases and eclipses · Tropical geocentric positions</p></div><img src="/wolftrader_logo.png" alt="Wolf Trader Futures" id="brand"></header>
+<form id="controls" class="panel">
+<label>Start month<input id="month" type="month" min="1900-01" max="2050-12" required></label>
+<label>Range<select id="range"><option value="1">1 month</option><option value="3">3 months</option><option value="6">6 months</option><option value="12">12 months</option></select></label>
+<label>Time zone<select id="zone"><option value="America/New_York">Eastern (EST/EDT)</option><option value="America/Chicago">Central (CST/CDT)</option><option value="America/Denver">Mountain (MST/MDT)</option><option value="America/Los_Angeles">Pacific (PST/PDT)</option><option value="UTC">UTC</option><option value="Europe/London">London</option><option value="Europe/Paris">Central Europe</option><option value="Asia/Tokyo">Tokyo</option><option value="Asia/Kolkata">India</option><option value="Australia/Sydney">Sydney</option></select></label>
+<label>Report<select id="view"><option value="calendar">Lunar calendar</option><option value="events">Lunar event report</option></select></label>
+<label>Design<select id="style"><option value="A">A · Classic (default)</option><option value="B">B · Accent glyphs</option><option value="C">C · Bold glyphs</option></select></label>
+<label>Orientation<select id="orientation"><option value="landscape">Landscape</option><option value="portrait">Portrait</option></select></label>
+<button class="primary" type="submit">Generate calendar</button><button type="button" id="theme">Light mode</button>
+</form>
+<div class="summary" id="summary"></div>
+<section class="panel report-panel">
+<div class="actions"><div><button id="previous" title="Previous report page">←</button><select id="page" aria-label="Report page"></select><button id="next" title="Next report page">→</button></div><div><button id="pdf">Download PDF</button><button id="png">Download PNG</button><button id="copy">Copy image</button><button id="daily">Daily CSV</button><button id="events">Events CSV</button><button id="print">Print</button></div></div>
+<p id="status" role="status" aria-live="polite">Loading lunar calendar…</p>
+<div id="preview"></div>
+<details class="method"><summary>Calculation methodology</summary><p>Calendar positions are sampled at noon in the selected time zone. Ingresses and lunar phases are computed at their actual crossings; eclipse times are global maximum, not local visibility. The four phase boundaries are 0°, 90°, 180° and 270° of Moon–Sun longitude difference. Zodiac degrees measure position within each sign. Eastern time automatically switches between EST and EDT. The separate trading engine uses actual exchange closes (normally 4 PM Eastern, including early closes), not noon.</p><p>Astronomical ephemeris: Astronomy Engine, with Moon and Sun ecliptic-of-date longitudes. Event times are calculated estimates, not observational guarantees. This calendar is an astronomical reference, not a proven trading signal.</p></details>
+</section>
+</main><script src="/lunar-ui.js" defer></script></body></html>
