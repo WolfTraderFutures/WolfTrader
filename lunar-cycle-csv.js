@@ -176,7 +176,7 @@ function upcoming(w,mode,step,now,count,info,eventList){
  for(let i=0;i<list.length;i++){
   const a=list[i];if(a.angle!==w.entry)continue;
   const b=list.slice(i+1).find(x=>x.angle===w.exit);if(!b)continue;
-  const ac=expected?.[lowerBound(expected,a.time)]?.time,bc=expected?.[lowerBound(expected,b.time)]?.time;
+  const prior=t=>{if(!expected)return null;const i=lowerBound(expected,t);return expected[i]?.time===t?expected[i].time:expected[i-1]?.time;};\n  const ac=prior(a.time),bc=prior(b.time);
   if(expected&&(!ac||!bc||ac>=bc))continue;
   out.push({entryUTC:iso(a.time),exitUTC:iso(b.time),entryCloseUTC:ac?iso(ac):null,exitCloseUTC:bc?iso(bc):null});
   if(out.length>=count)break;
