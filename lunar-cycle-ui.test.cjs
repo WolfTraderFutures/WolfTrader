@@ -22,12 +22,21 @@ vm.createContext(sandbox);vm.runInContext(fs.readFileSync(path.join(dir,"lunar-c
 (async()=>{await nodes.get("settings").events.submit({preventDefault(){},currentTarget:nodes.get("settings")});assert.equal(nodes.get("report").hidden,false,nodes.get("status").textContent);
  nodes.get("cycle-display").value="normalized";nodes.get("cycle-display").onchange();nodes.get("display-zone").value="Asia/Tokyo";nodes.get("display-zone").onchange();nodes.get("zodiac-tab").onclick();assert.equal(nodes.get("zodiac-report").hidden,false);nodes.get("csv").onclick();assert.match(await lastBlob.text(),/Normalized cycle \(0–100\)/);assert.match(await lastBlob.text(),/Asia\/Tokyo/);
  const inspect=(e,fn)=>[...(fn(e)?[e]:[]),...e.children.flatMap(c=>inspect(c,fn))];
- let overview=nodes.get("method-overview");assert.equal(inspect(overview,e=>e.className==="lc-method-card").length,4);assert(!inspect(overview,e=>/adjusted|combination matrix/i.test(e.textContent||"")).length);assert(inspect(nodes.get("phase-report"),e=>/True Lunar Phase · Historical behavior/.test(e.textContent||"")).length);assert(inspect(nodes.get("phase-report"),e=>/Top distinct trading opportunities/.test(e.textContent||"")).length);
- for(const mode of ["composite","overlap"]){nodes.get(mode+"-tab").onclick();assert.equal(nodes.get(mode+"-report").hidden,false);assert.equal(nodes.get("zodiac-report").hidden,true);const png=inspect(nodes.get(mode+"-report"),e=>e.tag==="button"&&e.textContent==="PNG")[0];png.events.click();const data=JSON.parse(await lastBlob.text());assert(data.drawn.some(x=>String(x.value).includes("MU  ·  ")));assert(data.drawn.some(x=>String(x.value).includes("Highest probability")));assert(data.drawn.some(x=>String(x.value).includes("Asia/Tokyo")));assert(data.height>460);}
- assert.equal(nodes.get("reconciliation-report").hidden,false);
- const bottom=nodes.get("reconciliation-report");const copy=inspect(bottom,e=>e.tag==="button"&&e.textContent==="Copy image")[0];await copy.events.click();assert(copiedBlob);const copied=JSON.parse(await copiedBlob.text());assert(copied.drawn.some(x=>String(x.value).includes("Phase + zodiac reconciliation")));assert(copied.drawn.some(x=>String(x.value).includes("Highest probability")));
+ let overview=nodes.get("method-overview");assert.equal(inspect(overview,e=>e.className==="lc-method-card").length,2);assert(!inspect(overview,e=>/adjusted|combination matrix/i.test(e.textContent||"")).length);assert(inspect(nodes.get("phase-report"),e=>/True Lunar Phase · Historical behavior/.test(e.textContent||"")).length);assert(inspect(nodes.get("phase-report"),e=>/Top distinct trading opportunities/.test(e.textContent||"")).length);
+ assert(!nodes.has("composite-tab"));assert(!nodes.has("overlap-tab"));assert(!nodes.has("reconciliation-report"));
+ for(const mode of ["phase","zodiac"]){
+  const sections=inspect(nodes.get(mode+"-report"),e=>e.className==="lc-setup-detail");assert.equal(sections.length,4);
+  for(const section of sections){
+   assert.equal(section.children[0].tag,"section");assert.equal(section.children[1].tag,"section");assert.equal(section.children[2].className,"lc-timeline");
+   const labels=inspect(section,e=>e.tag==="th").map(e=>e.textContent);assert(labels.includes("Historical win rate"));assert(labels.includes("Avg. gross return"));
+   const canvas=inspect(section.children[2],e=>e.tag==="canvas")[0];assert(canvas.drawn.some(x=>/Historical setup: Win .*Avg/.test(x.value)));
+   const copy=inspect(section.children[2],e=>e.tag==="button"&&e.textContent==="Copy image")[0];await copy.events.click();assert(copiedBlob);const copied=JSON.parse(await copiedBlob.text());assert(copied.drawn.some(x=>String(x.value).includes("Win rate")));assert(copied.drawn.some(x=>String(x.value).includes("Avg. gross return")));
+   assert.equal(inspect(section.children[0],e=>e.tag==="canvas")[0].width,1600);
+  }
+ }
+ const exported=await lastBlob.text();assert.match(exported,/Historical win rate \(%\)/);assert(!/Lunar Cycle Reconciliation|50\/50 composite/.test(exported));
  const dropdown=inspect(overview,e=>e.tag==="select")[0];dropdown.value="profitable";dropdown.onchange();nodes.get("phase-tab").onclick();assert.equal(nodes.get("phase-report").hidden,false);
- const imgs=inspect(nodes.get("phase-report"),e=>e.tag==="button"&&e.textContent==="PNG");assert.equal(imgs.length,15);
+ const imgs=inspect(nodes.get("phase-report"),e=>e.tag==="button"&&e.textContent==="PNG");assert.equal(imgs.length,23);
  for(const png of imgs){png.events.click();const data=JSON.parse(await lastBlob.text());assert(data.drawn.some(x=>String(x.value).includes("MU  ·  Lunar phase")));assert(data.drawn.some(x=>String(x.value).includes("History:")));assert(data.drawn.some(x=>String(x.value).includes("As of:")));}
  nodes.get("source").value="csv";nodes.get("source").onchange();assert.equal(nodes.get("csv-import").hidden,false);
  nodes.get("interval").append(...["auto","15","daily","custom"].map(value=>Object.assign(new Elem("option"),{value})));
@@ -44,5 +53,5 @@ vm.createContext(sandbox);vm.runInContext(fs.readFileSync(path.join(dir,"lunar-c
  const current=select.options.find(o=>o.textContent.startsWith("NOW"));assert(current);select.value=current.value;select.onchange();assert.match(readout.children[0].textContent,/2026-12-31|2026-12-30/);
  slider.value="900";slider.oninput();assert.match(readout.children[0].textContent,/\d{2}:\d{2}/);
  }
- nodes.get("csv").onclick();assert.match(await lastBlob.text(),/Session unverified/);console.log("DOM simulation passed: four method views, synchronized selection, 15 phase PNG headers, composite and overlap PNG headers, reconciliation clipboard header, normalized view, timezone, CSV export and partial intraday upload.");})().catch(e=>{console.error(e);process.exitCode=1;});
+ nodes.get("csv").onclick();assert.match(await lastBlob.text(),/Session unverified/);console.log("DOM simulation passed: two method views, chart-table-timeline sections, setup percentages, image headers, timezone and CSV.");})().catch(e=>{console.error(e);process.exitCode=1;});
 
