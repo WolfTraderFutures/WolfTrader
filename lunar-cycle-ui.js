@@ -291,11 +291,32 @@ function renderReconciliation(){
  add(section.p,"p","lc-caption",r.warning+" Conflict and neutral are flat for overlap; composite is long on rising curve segments and short on falling segments. All future dates are conditional research windows, not orders.");
 }
 
+function renderV15Extras(){
+ const root=$("method-overview");
+ if(report.adjusted){
+  const a=panel(root,"Lunar Adjusted Sensitivity","Synthetic elapsed-time cycle; astronomical lunar phases remain unchanged.");
+  add(a.p,"p","lc-overview-lead","Winning length: "+report.adjusted.cycleDays.toFixed(2)+" days · scanned 21 candidates from 28.53 to 30.53 days");
+  add(a.p,"p","lc-caption","Fixed epoch: "+fmt(report.adjusted.epoch)+" · selected in-sample by "+(report.adjusted.criterion==="profitability"?"profitability":"probability")+" · training cycles: "+report.adjusted.trainingCycles+" · holdout cycles: "+report.adjusted.holdoutCycles);
+  add(a.p,"p","lc-caption",report.adjusted.stableNearby?"The winner is supported by nearby candidate lengths.":"The winner is sensitive to nearby lengths; treat it as exploratory.");
+ }
+ const phaseRoot=$("phase-report"),zodiacRoot=$("zodiac-report");
+ const phase=report.results.find(r=>r.mode==="phase"),zodiac=report.results.find(r=>r.mode==="zodiac");
+ if(phase){
+  const a=panel(phaseRoot,"Lunar Phase Takeaways","Historical curve observations only; not forecasts or raw-return guarantees.");
+  add(a.p,"p","lc-note","🌑 New Moon · 🌒 Waxing Crescent · 🌓 First Quarter · 🌔 Waxing Gibbous · 🌕 Full Moon · 🌖 Waning Gibbous · 🌗 Third Quarter · 🌘 Waning Crescent");
+  if(phase.trough&&phase.peak)add(a.p,"p","lc-note","The historical path reaches its lowest point near "+phase.trough.angle+"° and highest point near "+phase.peak.angle+"°. It is a normalized/detrended curve observation; verify probability and return statistics in the efficiency tables.");
+ }
+ if(zodiac){
+  const a=panel(zodiacRoot,"Zodiac Takeaways","Boundary labels use the selected Moon-longitude resolution; finer resolution does not invent prices.");
+  if(zodiac.trough&&zodiac.peak)add(a.p,"p","lc-note","Historical trough: "+lab("zodiac",zodiac.trough.angle)+"; historical peak: "+lab("zodiac",zodiac.peak.angle)+". These are sampled boundary bins, not necessarily the middle or end of a zodiac sign.");
+  add(a.p,"p","lc-caption","Moon longitude is evaluated at the actual available price-bar close. Daily 15° is the default research resolution; 30° remains available for legacy comparison.");
+ }
+}
 function render(){charts=[];projectionCharts=[];const sum=$("summary");sum.replaceChildren();const csv=report.source==="csv";
- const fields=[["Symbol",report.symbol],["Actual price history",csv?fmt(report.start)+" → "+fmt(report.end):report.start+" → "+report.end],[csv?"Completed bars":"Daily closes / missing",csv?String(report.priceCount):report.priceCount+" / "+report.missingSessions],["Source",report.provider],["Display time zone",displayZone()],["Moon now",report.position.glyph+" "+report.position.degree.toFixed(1)+"° "+report.position.sign],["Phase now",report.position.phaseAngle.toFixed(1)+"°"]];
+ const fields=[["Symbol",report.symbol],["Execution timing",report.executionTiming||"Prior eligible close"],["Zodiac resolution",String(report.results.find(r=>r.mode==="zodiac")?.step||"—")+"°"],["Actual price history",csv?fmt(report.start)+" → "+fmt(report.end):report.start+" → "+report.end],[csv?"Completed bars":"Daily closes / missing",csv?String(report.priceCount):report.priceCount+" / "+report.missingSessions],["Source",report.provider],["Display time zone",displayZone()],["Moon now",report.position.glyph+" "+report.position.degree.toFixed(1)+"° "+report.position.sign],["Phase now",report.position.phaseAngle.toFixed(1)+"°"]];
  if(csv)fields.push(["Bar interval",report.interval==="daily"?"Daily":report.interval+" min"],["Source time zone",report.sourceZone],["Session",report.session==="nyse"?"NYSE regular":"Observed bars"],[report.session==="nyse"?"Missing expected bars":"Observed time gaps",report.session==="nyse"?String(report.missingSessions):String(report.gapCount)],["Future bars excluded",String(report.futureExcluded)]);
  for(const [label,value] of fields){const item=add(sum,"div","summary-item");add(item,"small","",label);add(item,"strong","",value);}add(sum,"p","lc-report-note",report.warning);
- report.results.forEach(renderCycle);renderOverview();renderCombinedViews();renderReconciliation();choose(selected);$("report").hidden=false;}
+ report.results.forEach(renderCycle);renderV15Extras();renderOverview();renderCombinedViews();renderReconciliation();choose(selected);$("report").hidden=false;}
 function choose(mode){selected=mode;for(const m of reportModes){$(m+"-report").hidden=m!==mode;$(m+"-tab").setAttribute("aria-pressed",String(m===mode));}for(const c of $("method-overview").querySelectorAll("[data-method]"))c.setAttribute("aria-pressed",String(c.getAttribute("data-method")===mode));}
 function redraw(){charts.forEach(({c,opts,small})=>draw(c,opts,small));projectionCharts.forEach(({c,p})=>drawProjection(c,p));reconciliationCharts.forEach(({c,r,m,t,focus})=>drawReconciliation(c,r,m,t,focus));}
 function exportCSV(){
