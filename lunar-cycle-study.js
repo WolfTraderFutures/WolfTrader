@@ -1,7 +1,7 @@
 "use strict";
 const lunar=require("./lunar-engine.js");
 const norm=x=>((x%360)+360)%360, mean=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
-function study(bars,mode="phase",step=15,minSamples=10,{sessions,maximumSpan=359,mapped,skipValidation=false,maxHolding=Infinity,topCount=2}={}){
+function study(bars,mode="phase",step=15,minSamples=10,{sessions,maximumSpan=359,mapped,skipValidation=false,maxHolding=Infinity,maxProfitHolding=Infinity,topCount=2}={}){
  if(!["phase","zodiac"].includes(mode))throw Error("Invalid cycle.");
  
  if(![5,10,15,30,45,90].includes(step)||!Number.isInteger(minSamples)||minSamples<10||minSamples>100)throw Error("Invalid research settings.");
@@ -44,7 +44,7 @@ function study(bars,mode="phase",step=15,minSamples=10,{sessions,maximumSpan=359
    const rows=samples(i,length,cohort,stop);if(rows.length<minSamples)continue;
    for(const direction of ["long","short"]){
     const w={entry:i*step,exit:((i+length)%n)*step,span:length*step,direction,...metrics(rows,direction)},suffix=direction==="long"?"Long":"Short";
-    candidates["profitable"+suffix].push(w);candidates["efficient"+suffix].push(w);
+    if(w.maxSessions<=maxProfitHolding){const pw={...w,holdingLimit:Number.isFinite(maxProfitHolding)?maxProfitHolding:null};candidates["profitable"+suffix].push(pw);candidates["efficient"+suffix].push(pw);}
     if(w.maxSessions<=maxHolding)candidates["probability"+suffix].push({...w,holdingLimit:Number.isFinite(maxHolding)?maxHolding:null});
    }
   }
@@ -67,7 +67,7 @@ function study(bars,mode="phase",step=15,minSamples=10,{sessions,maximumSpan=359
  let opportunities=Object.fromEntries(Object.entries(ranked).map(([k,list])=>[k,list.map(w=>({...w,selection:"full history",holdout:null}))]));
  if(!skipValidation&&train.length>=minSamples&&test.length>=5){
   const trained=rank(train,testStart);
-  opportunities=Object.fromEntries(Object.entries(trained).map(([k,list])=>[k,list.map(w=>({...w,selection:"training",holdout:metrics(samples(w.entry/step,w.span/step,test),w.direction)}))]));
+  opportunities=Object.fromEntries(Object.entries(trained).map(([k,list])=>[k,list.map(w=>({...w,selection:"training",holdout:metrics(samples(w.entry/step,w.span/step,test).filter(s=>!Number.isFinite(w.holdingLimit)||s.sessions<=w.holdingLimit),w.direction)}))]));
   for(const [key,list] of Object.entries(opportunities)){const w=list[0];if(w&&key in efficiency)validation.results[key]={entry:w.entry,exit:w.exit,span:w.span,direction:w.direction,training:w,holdout:w.holdout};}
  }
  const path=Array.from({length:n+1},(_,i)=>{
