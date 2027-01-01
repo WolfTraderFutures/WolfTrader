@@ -1,5 +1,5 @@
 "use strict";
-const lunar=require("./lunar-engine"),exchange=require("./exchange-sessions"),market=require("./market-data"),{study}=require("./lunar-cycle-study");
+const lunar=require("./lunar-engine"),exchange=require("./exchange-sessions"),market=require("./market-data"),{study}=require("./lunar-cycle-study"),adjusted=require("./lunar-cycle-adjusted");
 const csv=require("./lunar-cycle-csv"),{reconcile}=require("./lunar-cycle-reconcile");
 const {Worker,isMainThread,workerData,parentPort}=require("node:worker_threads");
 const norm=x=>((x%360)+360)%360,day=86400000;
