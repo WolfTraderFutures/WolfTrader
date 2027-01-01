@@ -38,8 +38,7 @@ function splitCSV(line,sep){
 const header=s=>s.replace(/[\uFEFF"'<>\[\](){}\s_-]/g,"").toLowerCase();
 function rowsOf(csv){
  if(typeof csv!=="string"||csv.length>24*1024*1024)throw Error("CSV exceeds the 24 MB text limit.");
- const lines=csv.replace(/^\uFEFF/,"").trim().split(/\r?
-/).filter(x=>x.trim());
+ const lines=csv.replace(/^\uFEFF/,"").trim().split(/\r?\n/).filter(x=>x.trim());
  if(lines.length<3||lines.length>MAX_ROWS+1)throw Error("CSV must contain 2–500,000 data rows.");
  const head=lines.shift();let sep,d,t,c,s;
  for(const delimiter of [",","\t",";"]){
