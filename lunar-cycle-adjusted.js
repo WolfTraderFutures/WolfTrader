@@ -4,7 +4,7 @@ const DAY=86400000,CENTER=29.53,norm=x=>((x%360)+360)%360;
 function epochFor(sessions){if(!sessions?.length)throw Error("Lunar Adjusted needs a dated session grid.");return Date.parse(sessions[0].date+"T16:00:00Z");}
 function mappedFor(sessions,cycleDays,step,epoch,phaseShiftDays=0){
  const n=360/step,cycles=new Map(),missing=[0],anchor=epoch+phaseShiftDays*DAY;
- for(let i=0;i<sessions.length;i++)missing.push(missing[i]+(s sessions[i].close===undefined?1:0));
+ for(let i=0;i<sessions.length;i++)missing.push(missing[i]+(sessions[i].close===undefined?1:0));
  const first=Date.parse(sessions[0].date+"T16:00:00Z"),last=Date.parse(sessions.at(-1).date+"T16:00:00Z");
  const k0=Math.floor(((first-anchor)/DAY)/cycleDays*n)-1,k1=Math.ceil(((last-anchor)/DAY)/cycleDays*n)+1;
  for(let k=k0;k<=k1;k++){
