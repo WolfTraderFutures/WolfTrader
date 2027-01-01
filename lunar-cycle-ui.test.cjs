@@ -36,8 +36,19 @@ vm.createContext(sandbox);vm.runInContext(fs.readFileSync(path.join(dir,"lunar-c
  }
  const master=nodes.get("master-report");assert(inspect(master,e=>/Combined Trading Opportunities Calendar/.test(e.textContent||"")).length);
  assert(inspect(master,e=>e.tag==="canvas").length===1);
- assert(inspect(nodes.get("phase-report"),e=>e.className==="lc-next").length);
- const exported=await lastBlob.text();assert.match(exported,/Combined Trading Opportunities Calendar/);assert.match(exported,/Historical win rate \(%\)/);assert(!/Lunar Cycle Reconciliation|50\/50 composite/.test(exported));
+ const masterCanvas=inspect(master,e=>e.tag==="canvas")[0];
+ for(const label of ["Historical week of month","Weekday · last 2 months","Historical calendar date","1","2","3","30"])assert(masterCanvas.drawn.some(v=>v.value===label),label);
+ const dateSlider=inspect(master,e=>e.type==="range")[0];dateSlider.value="15";dateSlider.oninput();assert(inspect(master,e=>/2026-12-15/.test(e.textContent||"")).length);
+
+ for(const direction of ["long","short"]){
+  assert(inspect(nodes.get("phase-report"),e=>e.className==="lc-next-"+direction).length);
+  const monthSelect=inspect(master,e=>e.tag==="select")[0];
+  monthSelect.value=monthSelect.options[1].value;monthSelect.onchange();
+  const directionSelect=inspect(master,e=>e.tag==="select")[1];directionSelect.value=direction;directionSelect.onchange();
+  const next=inspect(master,e=>e.className==="lc-next-"+direction);assert.equal(next.length,1);
+  assert(inspect(next[0],e=>e.textContent==="Upcoming · Next trade").length);
+ }
+ const exported=await lastBlob.text();assert.match(exported,/Combined Trading Opportunities Calendar/);assert.match(exported,/Seasonality date basis/);assert.match(exported,/Historical win rate \(%\)/);assert(!/Lunar Cycle Reconciliation|50\/50 composite/.test(exported));
  const dropdown=inspect(overview,e=>e.tag==="select")[0];dropdown.value="profitable";dropdown.onchange();nodes.get("phase-tab").onclick();assert.equal(nodes.get("phase-report").hidden,false);
  const imgs=inspect(nodes.get("phase-report"),e=>e.tag==="button"&&e.textContent==="PNG");assert.equal(imgs.length,23);
  for(const png of imgs){png.events.click();const data=JSON.parse(await lastBlob.text());assert(data.drawn.some(x=>String(x.value).includes("MU  ·  Lunar phase")));assert(data.drawn.some(x=>String(x.value).includes("History:")));assert(data.drawn.some(x=>String(x.value).includes("As of:")));}
