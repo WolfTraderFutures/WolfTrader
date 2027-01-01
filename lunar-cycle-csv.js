@@ -164,12 +164,45 @@ function cachedEvents(start,end,mode,step){
  if(!eventCache.has(key)){if(eventCache.size>=4)eventCache.delete(eventCache.keys().next().value);eventCache.set(key,events(a,b,mode,step));}
  return eventCache.get(key).filter(e=>e.time>=start&&e.time<=end);
 }
+// Daily NYSE crossings use the close on the crossing's Eastern calendar day;
+ // weekends/holidays use the preceding session. Intraday remains prior-bar.
+function executionIndex(grid,t,timing="prior"){
+ if(!grid.length)return -1;
+ let i=lowerBound(grid,t);
+ if(timing==="session"){
+  const d=lunar.local(t,EASTERN).date;
+  i=lowerBound(grid,Date.parse(d+"T00:00:00Z"));
+  if(grid[i]&&date(grid[i].time)===d)return i;
+  if(i===grid.length){
+   const last=date(grid.at(-1).time);
+   if(d>exchange.coverage.end||Date.parse(d)-Date.parse(last)>7*DAY)return -1;
+   if(d>last&&exchange.schedule(last,d).some(s=>s.date>last))return -1;
+  }
+  i--;
+ }else if(timing==="prior"&&grid[i]?.time!==t)i--;
+ return grid[i]&&Math.abs(grid[i].time-t)<=7*DAY?i:-1;
+}
+function occurrencePairs(w,list,step){
+ const pairs=[],span=w.span||norm(w.exit-w.entry);
+ for(let i=0;i<list.length;i++){
+  const a=list[i];if(a.angle!==w.entry)continue;
+  const b=list[i+span/step];if(b?.angle===w.exit)pairs.push([a,b]);
+ }
+ return pairs;
+}
+function eligiblePair(w,grid,a,b,timing){
+ const i=executionIndex(grid,a.time,timing),j=executionIndex(grid,b.time,timing);
+ if(i<0||j<=i)return null;
+ const sessions=Math.max(1,(grid[j].sessionIndex??j)-(grid[i].sessionIndex??i));
+ if(Number.isFinite(w.holdingLimit)&&sessions>w.holdingLimit)return null;
+ return {i,j,sessions};
+}
 function mapCycles(timeline,mode,step,{eventList,timing="next"}={}){
  const n=360/step,cycles=new Map(),missing=[0];
  timeline.forEach(b=>missing.push(missing.at(-1)+(b.close===undefined||b.gap?1:0)));
  for(const ev of eventList||events(timeline[0].time,timeline.at(-1).time,mode,step)){
   if(ev.time<timeline[0].time||ev.time>timeline.at(-1).time)continue;
-  let idx=lowerBound(timeline,ev.time);if(timing==="prior"&&timeline[idx]?.time!==ev.time)idx--;const b=timeline[idx],c=Math.floor(ev.k/n),i=ev.k%n;
+  let idx=executionIndex(timeline,ev.time,timing);const b=timeline[idx],c=Math.floor(ev.k/n),i=ev.k%n;
   if(!cycles.has(c))cycles.set(c,Array(n).fill(null));
   if(b&&b.close!==undefined&&Math.abs(b.time-ev.time)<=7*DAY)cycles.get(c)[i]={price:b.close,date:iso(b.time),angle:ev.angle,index:idx,sessionIndex:b.sessionIndex??idx};
  }
@@ -177,23 +210,34 @@ function mapCycles(timeline,mode,step,{eventList,timing="next"}={}){
 }
 function upcoming(w,mode,step,now,count,info,eventList){
  if(!w)return [];
- const end=+now+400*DAY,list=eventList||events(+now,end,mode,step);
+ const end=+now+400*DAY,list=eventList||events(+now-70*DAY,end,mode,step);
  let expected=info.futureGrid??null;if(info.session==="nyse"&&!expected){
-  const until=Math.min(end,Date.parse(exchange.coverage.end+"T00:00:00Z")-DAY);
-  if(until>+now)expected=barSchedule(+now-7*DAY,until,info.minutes,info.daily).map(time=>({time}));
+  const until=Math.min(end,Date.parse(exchange.coverage.end+"T23:59:59Z"));
+  if(until>+now)expected=barSchedule(+now-70*DAY,until,info.minutes,info.daily).map(time=>({time}));
  }
- const out=[];
- for(let i=0;i<list.length;i++){
-  const a=list[i];if(a.angle!==w.entry||a.time<+now)continue;
-  const b=list.slice(i+1).find(x=>x.angle===w.exit);if(!b)continue;
-  const prior=t=>{if(!expected)return null;const i=lowerBound(expected,t);return expected[i]?.time===t?expected[i].time:expected[i-1]?.time;};
-  const ac=prior(a.time),bc=prior(b.time);
-  if(expected&&(!ac||!bc||ac>=bc||ac<+now))continue;
-  if(expected&&Number.isFinite(w.holdingLimit)){const start=lowerBound(expected,ac),end=lowerBound(expected,bc);const sessions=info.daily?end-start:Math.max(1,(expected[end].sessionIndex??end)-(expected[start].sessionIndex??start));if(sessions>w.holdingLimit)continue;}
-  out.push({entryUTC:iso(a.time),exitUTC:iso(b.time),entryCloseUTC:ac?iso(ac):null,exitCloseUTC:bc?iso(bc):null});
-  if(out.length>=count)break;
+ const timing=info.session==="nyse"&&info.daily?"session":"prior",out=[];
+ let upcomingCount=0;
+ for(const [a,b] of occurrencePairs(w,list,step)){
+  if(b.time<+now-7*DAY)continue;
+  const pair=expected?eligiblePair(w,expected,a,b,timing):null;
+  if(expected&&!pair)continue;
+  const ac=pair?expected[pair.i].time:null,bc=pair?expected[pair.j].time:null;
+  if((bc??b.time)<=+now)continue;
+  const status=!expected?"Session unverified":ac<=+now?"Entry passed":"Upcoming";
+  if(status!=="Entry passed"&&upcomingCount>=count)break;
+  out.push({entryUTC:iso(a.time),exitUTC:iso(b.time),entryCloseUTC:ac===null?null:iso(ac),exitCloseUTC:bc===null?null:iso(bc),status,sessions:pair?.sessions??null});
+  if(status!=="Entry passed")upcomingCount++;
  }
  return out;
 }
-module.exports={parseStamp,inspect,parseUpload,events,cachedEvents,mapCycles,upcoming,lowerBound,barSchedule,MAX_ROWS};
-
+function recent(w,step,timeline,list,now,timing,missing){
+ const out=[],pairs=occurrencePairs(w,list,step);
+ for(let k=pairs.length-1;k>=0&&out.length<2;k--){
+  const [a,b]=pairs[k];if(b.time>+now+(timing==="session"?7*DAY:0)||a.time<timeline[0].time||(timing!=="session"&&b.time>timeline.at(-1).time))continue;
+  const pair=eligiblePair(w,timeline,a,b,timing);if(!pair)continue;
+  const {i,j,sessions}=pair;if(missing[j+1]!==missing[i]||timeline[j].time>+now)continue;
+  out.push({entryUTC:iso(a.time),exitUTC:iso(b.time),entryCloseUTC:iso(timeline[i].time),exitCloseUTC:iso(timeline[j].time),status:"Completed",sessions,actualReturn:(w.direction==="long"?1:-1)*100*(timeline[j].close/timeline[i].close-1)});
+ }
+ return out.reverse();
+}
+module.exports={parseStamp,inspect,parseUpload,events,cachedEvents,mapCycles,upcoming,recent,executionIndex,eligiblePair,occurrencePairs,lowerBound,barSchedule,MAX_ROWS};
