@@ -34,7 +34,10 @@ vm.createContext(sandbox);vm.runInContext(fs.readFileSync(path.join(dir,"lunar-c
    assert.equal(inspect(section.children[0],e=>e.tag==="canvas")[0].width,1600);
   }
  }
- const exported=await lastBlob.text();assert.match(exported,/Historical win rate \(%\)/);assert(!/Lunar Cycle Reconciliation|50\/50 composite/.test(exported));
+ const master=nodes.get("master-report");assert(inspect(master,e=>/Combined Trading Opportunities Calendar/.test(e.textContent||"")).length);
+ assert(inspect(master,e=>e.tag==="canvas").length===1);
+ assert(inspect(nodes.get("phase-report"),e=>e.className==="lc-next").length);
+ const exported=await lastBlob.text();assert.match(exported,/Combined Trading Opportunities Calendar/);assert.match(exported,/Historical win rate \(%\)/);assert(!/Lunar Cycle Reconciliation|50\/50 composite/.test(exported));
  const dropdown=inspect(overview,e=>e.tag==="select")[0];dropdown.value="profitable";dropdown.onchange();nodes.get("phase-tab").onclick();assert.equal(nodes.get("phase-report").hidden,false);
  const imgs=inspect(nodes.get("phase-report"),e=>e.tag==="button"&&e.textContent==="PNG");assert.equal(imgs.length,23);
  for(const png of imgs){png.events.click();const data=JSON.parse(await lastBlob.text());assert(data.drawn.some(x=>String(x.value).includes("MU  ·  Lunar phase")));assert(data.drawn.some(x=>String(x.value).includes("History:")));assert(data.drawn.some(x=>String(x.value).includes("As of:")));}
