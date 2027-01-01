@@ -134,7 +134,7 @@ async function handle(req,res,url){
  const historicalRoute=['/historical','/historical.html'].includes(url)||historicalCandles;
  const earningsRoute=['/earnings','/earnings.html','/api/earnings','/earnings-ui.js'].includes(url)||earningsCandles;
  const lunarRoute=['/lunar','/lunar.html','/api/lunar','/lunar-ui.js','/lunar.css'].includes(url);
- const lunarCycleRoute=['/lunar-cycle','/lunar-cycle.html','/api/lunar-cycle','/lunar-cycle-ui.js','/lunar-cycle.css'].includes(url);
+ const lunarCycleRoute=['/lunar-cycle','/lunar-cycle.html','/api/lunar-cycle','/lunar-cycle-ui.js','/lunar-cycle-display.js','/lunar-cycle.css'].includes(url);
  const sharedReportAsset=['/report-shared.js','/report-shared.css'].includes(url);
  if((bradleyRoute&&!req.wtBradley)||(chartsRoute&&!req.wtCharts)||(historicalRoute&&!req.wtHistorical)||(earningsRoute&&!req.wtEarnings)||(lunarRoute&&!req.wtLunar)||(lunarCycleRoute&&!req.wtLunarCycle)||(sharedReportAsset&&!req.wtHistorical&&!req.wtEarnings&&!req.wtLunarCycle)){
   if(url.startsWith('/api/')){res.writeHead(403,{'Content-Type':'application/json'});res.end(JSON.stringify({error:'This tool is not included in your access.'}));}

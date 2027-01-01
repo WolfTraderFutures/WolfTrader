@@ -1,15 +1,17 @@
 "use strict";
 const lunar=require("./lunar-engine.js");
 const norm=x=>((x%360)+360)%360, mean=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
-function study(bars,mode="phase",step=15,minSamples=10,{sessions,maximumSpan=359}={}){
+function study(bars,mode="phase",step=15,minSamples=10,{sessions,maximumSpan=359,mapped}={}){
  if(!["phase","zodiac"].includes(mode))throw Error("Invalid cycle.");
  if(mode==="zodiac")step=30;
  if(![5,10,15,30,45,90].includes(step)||!Number.isInteger(minSamples)||minSamples<10||minSamples>100)throw Error("Invalid research settings.");
+ const n=360/step;let cycles,missing;
+ if(mapped){({cycles,missing}=mapped);}else{
  if(!Array.isArray(bars)||bars.length<2||bars.length>15000)throw Error("Insufficient daily price history.");
  const prices=new Map();let last="";
  for(const b of bars){if(!/^\d{4}-\d{2}-\d{2}$/.test(b.date)||!Number.isFinite(b.close)||b.close<=0||b.date<=last)throw Error("Daily prices must be sorted, unique and positive.");prices.set(b.date,b.close);last=b.date;}
  sessions=sessions||lunar.tradingPositions(bars[0].date,bars.at(-1).date);
- const field=mode==="phase"?"phaseAngle":"longitude",n=360/step,cycles=new Map(),missing=[0];
+ const field=mode==="phase"?"phaseAngle":"longitude";cycles=new Map();missing=[0];
  let prev=null,u=0;
  for(let idx=0;idx<sessions.length;idx++){
   const s=sessions[idx],angle=s[field],price=prices.get(s.date);missing.push(missing[idx]+(price===undefined?1:0));
@@ -21,6 +23,7 @@ function study(bars,mode="phase",step=15,minSamples=10,{sessions,maximumSpan=359
    if(!cycles.has(c))cycles.set(c,Array(n).fill(null));
    cycles.get(c)[i]=price===undefined?null:{price,date:s.date,angle,index:idx};
   }
+ }
  }
  const clean=(a,b)=>!!(a&&b&&a.index<=b.index&&missing[b.index+1]===missing[a.index]);
  const complete=[...cycles.keys()].filter(c=>{const p=cycles.get(c),next=cycles.get(c+1)?.[0];return p.every(Boolean)&&clean(p[0],next)&&next.index>p[0].index;});

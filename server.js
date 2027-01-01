@@ -18,6 +18,7 @@ const reportAssets={
  "/earnings-ui.js":["application/javascript; charset=utf-8","earnings-ui.js"],
  "/lunar-ui.js":["application/javascript; charset=utf-8","lunar-ui.js"],
  "/lunar.css":["text/css; charset=utf-8","lunar.css"],
+ "/lunar-cycle-display.js":["application/javascript; charset=utf-8","lunar-cycle-display.js"],
  "/lunar-cycle-ui.js":["application/javascript; charset=utf-8","lunar-cycle-ui.js"],
  "/lunar-cycle.css":["text/css; charset=utf-8","lunar-cycle.css"]
 };
@@ -86,7 +87,7 @@ const server=http.createServer(async(req,res)=>{
  }
  if(req.method==="POST"&&url==="/api/lunar-cycle"){
   if(req.headers["sec-fetch-site"]==="cross-site")return send(res,403,{error:"Cross-site request denied."});
-  try{return send(res,200,await cycleService.report(await body(req)));}
+  try{const input=await body(req,32*1024*1024);if(input.action==="inspect")return send(res,200,cycleService.inspectCSV(input.csv,input.sourceZone));return send(res,200,await cycleService.report(input));}
   catch(e){return send(res,e.status||400,{error:e.publicMessage||e.message||"Lunar cycle report unavailable."});}
  }
  if(req.method==="POST"&&url==="/api/earnings"){

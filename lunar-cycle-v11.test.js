@@ -1,0 +1,64 @@
+"use strict";
+const {test}=require("node:test"),assert=require("node:assert/strict");
+const csv=require("./lunar-cycle-csv"),display=require("./lunar-cycle-display"),{report}=require("./lunar-cycle-service"),{study}=require("./lunar-cycle-study");
+const lunar=require("./lunar-engine"),exchange=require("./exchange-sessions");
+const ms=s=>Date.parse(s),now=new Date("2027-01-01T14:00:00Z");
+test("bracketed headings, split date/time, interval detection, source zone and explicit UTC offsets",()=>{
+ const raw="<Date>,<Time>,<Close>\n01/05/26,09:30,100\n01/05/26,09:45,101";
+ assert.equal(csv.inspect(raw).interval,"15");
+ const d=csv.parseUpload(raw,{interval:"auto"},now);
+ assert.equal(d.bars[0].time,ms("2026-01-05T14:30:00Z"));
+ assert.equal(d.bars[1].time,ms("2026-01-05T14:45:00Z"));
+ assert.equal(csv.parseStamp("2026-07-01T09:30:00-04:00","Asia/Tokyo").time,ms("2026-07-01T13:30:00Z"));
+ assert.equal(csv.parseStamp("2026-07-01 09:30","America/New_York").time,ms("2026-07-01T13:30:00Z"));
+ assert.throws(()=>csv.parseStamp("2026-11-01 01:30","America/New_York"),/Ambiguous/);
+ assert.throws(()=>csv.parseStamp("2026-03-08 02:30","America/New_York"),/Nonexistent/);
+});
+test("CSV validates timestamp convention, duplicate/malformed rows, mixed symbols and incomplete future bars",()=>{
+ const raw="Date,Time,Close\n2026-01-05,09:30,100\n2026-01-05,09:45,102";
+ const x=csv.parseUpload(raw,{interval:"15",timestampConvention:"open"},now);
+ assert.equal(x.bars[0].time,ms("2026-01-05T14:45:00Z"));
+ assert.throws(()=>csv.parseUpload(raw+"\n2026-01-05,09:45,101",{interval:"15"},now),/Duplicate/);
+ assert.throws(()=>csv.parseUpload(raw+"\n2026-02-30,09:45,101",{interval:"15"},now),/Invalid date/);
+ assert.throws(()=>csv.parseUpload(raw+"\n2026-01-05,09:55,0",{interval:"15"},now),/positive price/);
+ assert.throws(()=>csv.parseUpload("Timestamp,Close,Symbol\n2026-01-05T15:00Z,100,AA\n2026-01-05T15:15Z,101,BB",{interval:"15"},now),/multiple symbols/);
+ const f=csv.parseUpload(raw+"\n2027-01-02,09:45,101",{interval:"15"},now);assert.equal(f.futureExcluded,1);
+});
+test("date-only daily import uses market close and NYSE shortened session",()=>{
+ const raw="Date,Close\n2026-11-25,100\n2026-11-27,101",d=csv.parseUpload(raw,{session:"nyse",interval:"daily"},now);
+ assert.equal(d.bars[0].time,ms("2026-11-25T21:00Z"));assert.equal(d.bars[1].time,ms("2026-11-27T18:00Z"));assert.equal(d.missing,0);
+ const e=csv.parseUpload(raw,{session:"observed",interval:"daily",dailyClose:"14:30"},now);
+ assert.equal(e.bars[0].time,ms("2026-11-25T19:30Z"));
+});
+test("NYSE expected gaps vs observed partial hours and futures",()=>{
+ const raw="Timestamp,Close\n2026-01-05T14:45Z,100\n2026-01-05T15:15Z,101";
+ const n=csv.parseUpload(raw,{session:"nyse",interval:"15",sourceZone:"UTC"},now);assert.equal(n.missing,1);assert.equal(n.timeline.length,3);
+ const p=csv.parseUpload(raw,{session:"observed",interval:"15",sourceZone:"UTC"},now);assert.equal(p.timeline.length,2);assert.equal(p.gaps,1);
+ const overnight="Timestamp,Close\n2026-01-05T02:15Z,100\n2026-01-05T02:30Z,101";
+ assert.equal(csv.parseUpload(overnight,{session:"observed",interval:"15",sourceZone:"UTC"},now).bars.length,2);
+ assert.throws(()=>csv.parseUpload(overnight,{session:"nyse",interval:"15",sourceZone:"UTC"},now),/outside the NYSE grid/);
+});
+test("exact angular crossings map to first actual completed close, including wrapped events and no same-close trades",()=>{
+ const t0=ms("2026-01-01"),t1=ms("2026-02-01"),ev=csv.events(t0,t1,"phase",15);
+ assert(ev.length>=24);const x=ev[2];
+ assert(Math.abs(((lunar.position(x.time).phaseAngle-x.angle+540)%360)-180)<.00001);
+ const grid=[{time:t0,close:100},{time:x.time-1,close:101},{time:x.time,close:102},{time:x.time+1,close:103},{time:t1,close:104}];
+ const mapped=csv.mapCycles(grid,"phase",15),slot=mapped.cycles.get(Math.floor(x.k/24))[x.k%24];assert.equal(slot?.price,102);
+ const tiny=study(null,"phase",15,10,{mapped});assert(Object.values(tiny.efficiency).every(v=>v===null));
+});
+test("partial intraday data produces both cycle reports and holdout; future crossing times are not fabricated trade closes",async()=>{
+ const rows=["Timestamp,Close"],start=ms("2024-01-01"),end=ms("2026-12-30");
+ for(let t=start,i=0;t<=end;t+=86400000){const d=new Date(t);if(d.getUTCDay()===0||d.getUTCDay()===6)continue;for(const offset of [14*60+45,15*60,15*60+15]){rows.push(new Date(t+offset*60000).toISOString()+","+(100+0.001*i+3*Math.sin(i++/40)).toFixed(4));}}
+ const r=await report({source:"csv",symbol:"ES PARTIAL",csv:rows.join("\n"),sourceZone:"UTC",session:"observed",interval:"15",step:15},{now,getCandles:()=>{throw Error("CSV must not call provider");}});
+ assert.equal(r.results.length,2);assert.equal(r.priceCount,rows.length-1);assert.equal(r.holdingUnit,"bars");assert.equal(r.missingSessions,null);assert(r.gapCount>0);
+ for(const x of r.results){assert(x.completeCycles>=30);assert(x.validation.holdoutCycles>=5);for(const w of Object.values(x.efficiency)){assert(w.samples>=10);assert(w.upcoming.length>0);assert(w.upcoming.every(p=>p.entryCloseUTC===null&&p.entryUTC));assert(Math.abs(w.path.at(-1).averageReturn-w.averageReturn)<1e-9);}}
+});
+test("full-cycle normalization removes drift, preserves raw returns, handles flat and wrap",()=>{
+ const path=[{angle:0,averageReturn:0},{angle:90,averageReturn:5},{angle:180,averageReturn:1},{angle:270,averageReturn:6},{angle:360,averageReturn:4}];
+ const out=display.normalizePath(path);assert.equal(out[0].normalized,out.at(-1).normalized);assert.equal(Math.min(...out.map(p=>p.normalized)),0);assert.equal(Math.max(...out.map(p=>p.normalized)),100);assert.equal(path[1].normalized,undefined);assert.equal(out[1].averageReturn,5);
+ assert.deepEqual(display.normalizePath([{angle:0,averageReturn:1},{angle:180,averageReturn:2},{angle:360,averageReturn:3}]).map(x=>x.normalized),[50,50,50]);
+ assert.deepEqual(display.windowRanges(330,60),[[330,360],[0,30]]);assert.deepEqual(display.windowRanges(30,60),[[30,90]]);
+ assert.match(display.formatInstant("2026-07-01T20:00:00Z","America/New_York"),/4:00:00 PM EDT/);
+ assert.match(display.formatInstant("2026-01-01T21:00:00Z","America/New_York"),/4:00:00 PM EST/);
+ assert.match(display.formatInstant("2026-01-01T21:00:00Z","Asia/Tokyo"),/2026-01-02 6:00:00 AM/);
+});
