@@ -63,3 +63,9 @@ Run `node --test lunar-cycle.test.js lunar-cycle-v11.test.js lunar-engine.test.j
 - The four-chart historical preview remains. Each setup is repeated full width immediately before its own upcoming dates table and repeating timeline.
 - Exact upcoming rows carry the win rate and average gross return of that particular selected historical segment; training-selected distinct windows use their own statistics and remain clearly separated from full-history winners. Both statistics are historical, not forecasts.
 - Each timeline and its PNG/clipboard image identify symbol, cycle, setup, lookback and historical metrics. Probability holding limit applies only to probability rankings; profitability may span the allowed full cycle.
+
+## V1.9 — Monthly planning calendar
+- Daily NYSE execution: trading-date close, preceding session close on weekends and holidays; same-close pairs are excluded. Intraday and observed CSVs preserve prior-bar timing; observed future closes are unverified.
+- Independent probability and profitability holding limits (default five sessions each); return/session uses profitability limit. Fixed-window holdout execution also enforces the chosen limit.
+- Two completed occurrences and yellow next eligible entry; entry-passed windows retained. These are historical/scheduled windows, not live execution records.
+- Monthly planning calendar combines the four primary windows per method into an entry-date ordered table and chart, using scheduled close intervals when known. Agreement requires both methods and same direction; conflict is any opposite-direction overlap. Joint statistical strength is not measured.
