@@ -69,3 +69,8 @@ Run `node --test lunar-cycle.test.js lunar-cycle-v11.test.js lunar-engine.test.j
 - Independent probability and profitability holding limits (default five sessions each); return/session uses profitability limit. Fixed-window holdout execution also enforces the chosen limit.
 - Two completed occurrences and yellow next eligible entry; entry-passed windows retained. These are historical/scheduled windows, not live execution records.
 - Monthly planning calendar combines the four primary windows per method into an entry-date ordered table and chart, using scheduled close intervals when known. Agreement requires both methods and same direction; conflict is any opposite-direction overlap. Joint statistical strength is not measured.
+
+### V1.9.1 — Monthly decision map
+- Light green/red next-trade highlights match long/short direction.
+- Three aligned seasonality bands: calendar-week blocks (days 1–7, 8–14, etc.), pooled weekday returns for the most recent two completed calendar months, and exact calendar-date returns across the selected historical lookback. Color by strictly positive-return frequency (>50% green; <50% red; 50% neutral), with sample sizes and mean returns. NYSE closures are gray; observed upload schedules are unverified.
+- Each calendar day is numbered; the gold draggable date cursor and accessible range input inspect the date and historical statistics. Historical values are descriptive, not forecasts. NYSE date basis is Eastern Time; observed imports use the source zone.
