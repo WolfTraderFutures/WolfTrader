@@ -90,7 +90,28 @@
   const value=Number.isFinite(a.value)&&Number.isFinite(b.value)?a.value+(b.value-a.value)*f:null;
   return {angle,value};
  }
- const api={normalizePath,windowRanges,formatInstant,tradeArrowGeometry,windowMarker,compactTimelineStamp,buildProjection,projectionAt};
+ // Planning view: only opposite directions conflict; same-direction agreement
+ // requires two distinct cycle methods. Intervals are half-open execution windows.
+ function planningRows(results){
+  const out=[];
+  for(const r of results)for(const key of ["profitableLong","profitableShort","probabilityLong","probabilityShort"]){
+   const w=r.efficiency[key];if(!w)continue;
+   for(const o of w.upcoming||[]){
+    const start=Date.parse(o.entryCloseUTC||o.entryUTC),end=Date.parse(o.exitCloseUTC||o.exitUTC);
+    if(!Number.isFinite(start)||!Number.isFinite(end)||start>=end)continue;
+    out.push({mode:r.mode,key,direction:w.direction,start,end,verified:!!(o.entryCloseUTC&&o.exitCloseUTC),status:o.status||"Upcoming",winRate:w.winRate,averageReturn:w.averageReturn,agreements:[],conflicts:[]});
+   }
+  }
+  out.sort((a,b)=>a.start-b.start||a.end-b.end||a.mode.localeCompare(b.mode));
+  for(let i=0;i<out.length;i++)for(let j=i+1;j<out.length&&out[j].start<out[i].end;j++){
+   const a=out[i],b=out[j],start=Math.max(a.start,b.start),end=Math.min(a.end,b.end);
+   if(start>=end)continue;
+   const type=a.direction!==b.direction?"conflicts":a.mode!==b.mode?"agreements":null;
+   if(type){const v={start,end,verified:a.verified&&b.verified};a[type].push(v);b[type].push(v);}
+  }
+  return out;
+ }
+ const api={normalizePath,windowRanges,formatInstant,tradeArrowGeometry,windowMarker,compactTimelineStamp,buildProjection,projectionAt,planningRows};
  if(typeof module!=="undefined"&&module.exports)module.exports=api;
  else root.LunarCycleDisplay=api;
 })(typeof globalThis!=="undefined"?globalThis:this);
