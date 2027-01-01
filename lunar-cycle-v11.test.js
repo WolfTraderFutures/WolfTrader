@@ -170,3 +170,26 @@ test("V1.8 direct comparison preserves the individual V1.7 results without combi
   assert.deepEqual(current.byCriterion[criterion][period],expected);
  }
 });
+
+test("V1.9 daily weekend and holiday execution uses prior close and next trading-date close; no closure-only trade",()=>{
+ const grid=csv.barSchedule(ms("2027-01-07"),ms("2027-01-22T23:59:59Z"),1440,true).map((time,i)=>({time,sessionIndex:i,close:100+i}));
+ const e=(angle,time)=>({angle,time:ms(time)}),w={entry:0,exit:15,span:15,direction:"long",holdingLimit:5};
+ const weekend=[e(0,"2027-01-09T15:00:00Z"),e(15,"2027-01-11T14:00:00Z")];
+ const closure=[e(0,"2027-01-09T15:00:00Z"),e(15,"2027-01-10T14:00:00Z")];
+ const holiday=[e(0,"2027-01-18T15:00:00Z"),e(15,"2027-01-19T14:00:00Z")];
+ const info={session:"nyse",daily:true,minutes:1440,futureGrid:grid};
+ const rows=csv.upcoming(w,"phase",15,new Date("2027-01-08T15:00:00Z"),6,info,weekend);
+ assert.equal(rows.length,1);assert.equal(rows[0].entryCloseUTC.slice(0,10),"2027-01-08");assert.equal(rows[0].exitCloseUTC.slice(0,10),"2027-01-11");assert.equal(rows[0].status,"Upcoming");
+ assert.equal(csv.upcoming(w,"phase",15,new Date("2027-01-10"),6,info,weekend)[0].status,"Entry passed");
+ assert.equal(csv.upcoming(w,"phase",15,new Date("2027-01-08"),6,info,closure).length,0);
+ const h=csv.upcoming(w,"phase",15,new Date("2027-01-15T12:00:00Z"),6,info,holiday)[0];
+ assert.equal(h.entryCloseUTC.slice(0,10),"2027-01-15");assert.equal(h.exitCloseUTC.slice(0,10),"2027-01-19");
+ assert.equal(csv.eligiblePair({...w,holdingLimit:1},grid,...[e(0,"2027-01-09"),e(15,"2027-01-12T15:00:00Z")],"session"),null);
+ assert.equal(csv.executionIndex(grid,ms("2027-01-25T14:00:00Z"),"session"),-1);
+ const recent=csv.recent(w,15,grid,weekend,new Date("2027-01-12"),"session",Array(grid.length+1).fill(0));assert.equal(recent[0].status,"Completed");assert.equal(recent[0].sessions,1);
+});
+test("V1.9 master calendar detects only real interval overlaps and cross-method agreement",()=>{
+ const w=(direction,start,end)=>({direction,winRate:60,averageReturn:1,upcoming:[{entryCloseUTC:start,exitCloseUTC:end,status:"Upcoming"}]});
+ const rows=display.planningRows([{mode:"phase",efficiency:{profitableLong:w("long","2027-01-04","2027-01-08"),probabilityLong:w("long","2027-01-04","2027-01-06")}},{mode:"zodiac",efficiency:{profitableLong:w("long","2027-01-06","2027-01-09"),probabilityShort:w("short","2027-01-07","2027-01-10")}}]);
+ assert.equal(rows.length,4);const main=rows.find(r=>r.mode==="phase"&&r.key==="profitableLong");assert.equal(main.agreements.length,1);assert.equal(main.agreements[0].start,ms("2027-01-06"));assert.equal(main.conflicts[0].start,ms("2027-01-07"));assert.equal(rows.find(r=>r.key==="probabilityLong").agreements.length,0);
+});
