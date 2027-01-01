@@ -155,3 +155,18 @@ test("reconciliation does not fabricate a trade when crossings share a close or 
  assert.equal(r.simulate(grid,points,"overlap",true).trades,1);
 });
 
+
+test("V1.8 direct comparison preserves the individual V1.7 results without combined methods",()=>{
+ const {compareCycles,reconcile}=require("./lunar-cycle-reconcile");
+ const sessions=exchange.schedule("2023-01-01","2026-12-31");
+ const timeline=sessions.map((s,i)=>({time:ms(s.close),sessionIndex:i,close:100+0.025*i+4*Math.sin(i/4)+2*Math.cos(i/11)}));
+ const start=timeline[0].time-40*86400000,end=+now+400*86400000,step=15;
+ const boundaries=["phase","zodiac"].map(mode=>csv.cachedEvents(start,end,mode,step));
+ const models=["phase","zodiac"].map((mode,i)=>study(null,mode,step,10,{mapped:csv.mapCycles(timeline,mode,step,{eventList:boundaries[i],timing:"prior"}),maxHolding:5}));
+ const settings={now,count:3,step,minSamples:10,maximumSpan:359,maxHolding:5,session:"nyse",minutes:1440,daily:true,boundaries,timing:"prior"};
+ const previous=reconcile(timeline,models,settings),current=compareCycles(timeline,models,settings);
+ for(const criterion of ["probability","profitable"])for(const period of ["historical","holdout"]){
+  const expected=previous.byCriterion[criterion][period].filter(x=>["phase","zodiac"].includes(x.method));
+  assert.deepEqual(current.byCriterion[criterion][period],expected);
+ }
+});
