@@ -1,7 +1,7 @@
 "use strict";
 const $=id=>document.getElementById(id),signs=["♈ Aries","♉ Taurus","♊ Gemini","♋ Cancer","♌ Leo","♍ Virgo","♎ Libra","♏ Scorpio","♐ Sagittarius","♑ Capricorn","♒ Aquarius","♓ Pisces"],phases=["New Moon","First Quarter","Full Moon","Third Quarter"],keys=["profitableLong","profitableShort","probabilityLong","probabilityShort"],titles=["Most profitable long","Most profitable short","Highest probability long","Highest probability short"];
 let report=null,selected="phase",charts=[],projectionCharts=[],printing=false,csvText=null,fileVersion=0,providerSymbol="MU",uploadSymbol="IMPORTED_CSV",sourceMode="provider";
-const {normalizePath,windowRanges,formatInstant,tradeArrowGeometry,windowMarker,buildProjection,projectionAt}=LunarCycleDisplay;
+const {normalizePath,windowRanges,formatInstant,tradeArrowGeometry,windowMarker,compactTimelineStamp,buildProjection,projectionAt}=LunarCycleDisplay;
 const EASTERN="America/New_York",displayZone=()=>$("display-zone").value||EASTERN,normalized=()=>$("cycle-display").value==="normalized";
 const fmt=v=>formatInstant(v,displayZone()),holding=()=>report.holdingUnit==="bars"?"bars":"sessions";
 const closeLabel=v=>v?fmt(v):"Session unverified";
@@ -58,57 +58,89 @@ function legend(p,items){const box=add(p,"div","lc-legend");items.forEach(([colo
 // Calendar-time timeline: x coordinates are absolute UTC instants, not
 // equal-length phases or a fixed synthetic lunar month.
 function drawProjection(c,p){
- const light=printing||document.body.classList.contains("light"),ctx=c.getContext("2d"),W=c.width,H=c.height,L=100,R=W-35,T=70,B=H-80;
+ const light=printing||document.body.classList.contains("light"),ctx=c.getContext("2d"),W=c.width,L=100,R=W-35;
+ // Allocate entry and exit rows independently so date/time labels don't overlap.
+ const toX=t=>L+(t-p.start)/(p.end-p.start)*(R-L),groups=[[],[]],labels=[];
+ ctx.font="bold 16px system-ui";
+ const all=[...p.markers,...p.contextMarkers].sort((a,b)=>a.time-b.time);
+ for(const m of all){
+  const entry=m.action==="BUY"||m.action==="SHORT",group=groups[entry?0:1],title=m.context?(entry?(m.context==="Past context"?"PAST ":"SKIPPED "):"")+m.action:m.action+" "+m.index,date=compactTimelineStamp(m,displayZone());
+  const width=Math.max(title.length,date.length)*9+12,xx=toX(m.time),center=Math.max(L+width/2,Math.min(R-width/2,xx));
+  let lane=group.findIndex(end=>end+4<=center-width/2);if(lane<0)lane=group.length;group[lane]=center+width/2;
+  labels.push({m,title,date,center,lane,entry});
+ }
+ const entryRows=groups[0].length,T=Math.max(94,(entryRows+groups[1].length)*42+10),height=T+370;
+ if(c.height!==height)c.height=height;const H=c.height,B=H-80;
  const bg=light?"#fff":"#111d2e",fg=light?"#28384d":"#d5deeb",grid=light?"#dbe3ec":"#314259",blue=light?"#2269bd":"#67aaf7",gold=light?"#986c00":"#f0bf5f",green=light?"#147c55":"#5bd1a5",red=light?"#b73e4b":"#fb8b98";
+ const muted=light?"#717d8b":"#8494a7",nowColor=light?"#7a348f":"#d0a0f4";
  const x=t=>L+(t-p.start)/(p.end-p.start)*(R-L),values=p.points.map(q=>q.value).filter(Number.isFinite);
  let lo=p.normalized?0:Math.min(0,...values),hi=p.normalized?100:Math.max(0,...values);
  if(!p.normalized){if(hi===lo){hi+=1;lo-=1;}const pad=(hi-lo)*.12;hi+=pad;lo-=pad;}
  const y=v=>B-(v-lo)/(hi-lo)*(B-T);
  ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);ctx.textBaseline="middle";ctx.font="21px system-ui";
+ if(Number.isFinite(p.now)){ctx.save();ctx.globalAlpha=.10;ctx.fillStyle=muted;ctx.fillRect(L,T,x(p.now)-L,B-T);ctx.restore();}
  for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4,yy=y(v);ctx.strokeStyle=grid;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(L,yy);ctx.lineTo(R,yy);ctx.stroke();ctx.fillStyle=fg;ctx.textAlign="right";ctx.fillText(v.toFixed(p.normalized?0:1)+(p.normalized?"":"%"),L-12,yy);}
  const dateLabel=new Intl.DateTimeFormat("en-US",{timeZone:displayZone(),month:"short",day:"numeric",year:"2-digit"});
  for(let i=0;i<=6;i++){const t=p.start+(p.end-p.start)*i/6,xx=x(t);ctx.strokeStyle=grid;ctx.beginPath();ctx.moveTo(xx,T);ctx.lineTo(xx,B);ctx.stroke();ctx.fillStyle=fg;ctx.textAlign=i===0?"left":i===6?"right":"center";ctx.font="20px system-ui";ctx.fillText(dateLabel.format(new Date(t)),xx,B+27);}
  for(let i=0;i<p.markers.length;i+=2){const a=p.markers[i],b=p.markers[i+1];ctx.save();ctx.globalAlpha=.12;ctx.fillStyle=a.action==="BUY"?green:red;ctx.fillRect(x(a.time),T,x(b.time)-x(a.time),B-T);ctx.restore();}
+ for(let i=0;i<p.contextMarkers.length;i+=2){const a=p.contextMarkers[i],b=p.contextMarkers[i+1];ctx.save();ctx.globalAlpha=.12;ctx.fillStyle=muted;ctx.fillRect(x(a.time),T,x(b.time)-x(a.time),B-T);ctx.restore();}
  ctx.strokeStyle=blue;ctx.lineWidth=4;for(const seg of p.segments){ctx.beginPath();let started=false;for(const q of seg){if(!Number.isFinite(q.value)){started=false;continue;}if(started)ctx.lineTo(x(q.time),y(q.value));else ctx.moveTo(x(q.time),y(q.value));started=true;}ctx.stroke();}
  for(const [i,m] of p.markers.entries()){
   const xx=x(m.time),up=m.action==="BUY"||m.action==="COVER",color=up?green:red,s=projectionAt(p,m.time);
   ctx.strokeStyle=color;ctx.lineWidth=2;ctx.setLineDash([7,5]);ctx.beginPath();ctx.moveTo(xx,T);ctx.lineTo(xx,B);ctx.stroke();ctx.setLineDash([]);
-  ctx.fillStyle=color;ctx.font="bold 19px system-ui";ctx.textAlign=xx>R-80?"right":xx<L+80?"left":"center";ctx.fillText(m.action+" "+m.index,xx, i%2===0?18:43);
+  ctx.fillStyle=color;
   if(Number.isFinite(s?.value)){const yy=y(s.value);ctx.beginPath();ctx.arc(xx,yy,5,0,Math.PI*2);ctx.fill();drawTradeArrow(ctx,m.action,xx,yy,L,R,T,B,18,10,8);}
   if(Number.isFinite(m.close)){ctx.strokeStyle=color;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x(m.close),B-5);ctx.lineTo(x(m.close)+5,B);ctx.lineTo(x(m.close),B+5);ctx.lineTo(x(m.close)-5,B);ctx.closePath();ctx.stroke();}
+ }
+ for(const [i,m] of p.contextMarkers.entries()){
+  const xx=x(m.time),v=projectionAt(p,m.time);
+  ctx.strokeStyle=muted;ctx.lineWidth=2;ctx.setLineDash([4,6]);ctx.beginPath();ctx.moveTo(xx,T);ctx.lineTo(xx,B);ctx.stroke();ctx.setLineDash([]);
+  ctx.fillStyle=muted;
+  if(Number.isFinite(v?.value)){ctx.beginPath();ctx.arc(xx,y(v.value),4,0,2*Math.PI);ctx.fill();}
+ }
+ for(const label of labels){
+  const {m,title,date,center,lane,entry}=label,yy=10+(lane+(entry?0:entryRows))*42;
+  ctx.fillStyle=m.context?muted:m.action==="BUY"||m.action==="COVER"?green:red;ctx.textAlign="center";
+  ctx.font="bold 17px system-ui";ctx.fillText(title,center,yy);ctx.font="16px system-ui";ctx.fillText(date,center,yy+18);
+ }
+ if(Number.isFinite(p.now)){
+  const xx=x(p.now);ctx.strokeStyle=nowColor;ctx.lineWidth=3;ctx.setLineDash([10,5]);ctx.beginPath();ctx.moveTo(xx,T);ctx.lineTo(xx,B);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle=nowColor;ctx.font="bold 18px system-ui";ctx.textAlign="left";ctx.fillText("NOW",Math.min(xx+5,R-55),T+16);
  }
  if(Number.isFinite(p.cursor)){
   const xx=x(p.cursor);ctx.strokeStyle=gold;ctx.lineWidth=3;ctx.setLineDash([5,5]);ctx.beginPath();ctx.moveTo(xx,T);ctx.lineTo(xx,B);ctx.stroke();ctx.setLineDash([]);
   const v=projectionAt(p,p.cursor);if(Number.isFinite(v?.value)){ctx.fillStyle=gold;ctx.beginPath();ctx.arc(xx,y(v.value),6,0,Math.PI*2);ctx.fill();}
  }
- ctx.fillStyle=fg;ctx.font="20px system-ui";ctx.textAlign="center";ctx.fillText("Calendar time · "+displayZone()+" · repeated historical shape, not a price forecast",(L+R)/2,H-17);
+ ctx.fillStyle=fg;ctx.font="20px system-ui";ctx.textAlign="center";ctx.fillText("Calendar time · "+displayZone()+" · labels: trade close if known; otherwise crossing",(L+R)/2,H-34);ctx.font="16px system-ui";ctx.fillText("Repeated historical shape, not a price forecast · gray: context / skipped windows",(L+R)/2,H-13);
 }
 function makeProjection(parent,r,w,setup){
- const p=buildProjection(r.path,r.futureBoundaries,w.upcoming,w.entry,w.direction,normalized());
+ const p=buildProjection(r.path,r.futureBoundaries,w.upcoming,w.entry,w.direction,normalized(),Date.parse(report.now),w.exit);
  if(!p){add(parent,"p","lc-caption","No repeating-cycle timeline is available for these occurrences.");return;}
  const box=add(parent,"div","lc-timeline"),heading=add(box,"div","lc-heading"),labels=add(heading,"div");
- add(labels,"h3","",setup+" · Repeating future cycle");
- add(labels,"small","",p.count+" upcoming occurrences · "+(p.normalized?"Normalized 0–100 profile":"Historical return profile; resets each cycle")+(p.complete?"":" · final cycle limited by calendar coverage"));
- const controls=add(heading,"div","chart-actions"),c=add(box,"canvas","lc-chart lc-timeline-chart");c.width=1600;c.height=440;c.setAttribute("role","img");c.setAttribute("aria-label",setup+" historical cycle repeated across future calendar time");
+ add(labels,"h3","",setup+" · Repeating cycle timeline");
+ add(labels,"small","",p.count+" upcoming occurrences · previous and current cycle context · "+(p.normalized?"Normalized 0–100 profile":"Historical return profile; resets each cycle")+(p.complete?"":" · final cycle limited by calendar coverage"));
+ const controls=add(heading,"div","chart-actions"),c=add(box,"canvas","lc-chart lc-timeline-chart");c.width=1600;c.height=440;c.setAttribute("role","img");c.setAttribute("aria-label",setup+" historical cycle repeated across past and future calendar time");
  const file=()=>report.symbol.replace(/[^A-Z0-9._-]/gi,"_")+"_"+r.mode+"_"+setup.replace(/[^a-z0-9]+/gi,"_")+"_timeline.png";
  btn(controls,"Copy image",async()=>{try{const b=await new Promise(res=>c.toBlob(res,"image/png"));await navigator.clipboard.write([new ClipboardItem({"image/png":b})]);notice("Chart copied.");}catch{notice("Clipboard unavailable. Use PNG instead.",true);}});btn(controls,"PNG",()=>c.toBlob(b=>download(b,file()),"image/png"));
  const scan=add(box,"div","lc-timeline-controls"),readout=add(scan,"div","lc-timeline-readout"),row=add(scan,"div","lc-timeline-row"),range=add(row,"input"),select=add(row,"select");
- range.type="range";range.min="0";range.max=String(Math.ceil((p.end-p.start)/1000));range.step="1";range.setAttribute("aria-label","Scan future dates and times");
+ range.type="range";range.min="0";range.max=String(Math.ceil((p.end-p.start)/1000));range.step="1";range.setAttribute("aria-label","Scan previous and future dates and times");
  select.setAttribute("aria-label","Jump to exact entry or exit");const first=add(select,"option","","Jump to entry / exit…");first.value="";
  const choices=[];for(const m of p.markers){choices.push({time:m.time,label:m.action+" "+m.index+" • crossing • "+fmt(new Date(m.time).toISOString()),marker:m});if(Number.isFinite(m.close))choices.push({time:m.close,label:m.action+" "+m.index+" • trade close • "+fmt(new Date(m.close).toISOString()),marker:m});}
+ if(Number.isFinite(p.now))choices.push({time:p.now,label:"NOW • "+fmt(new Date(p.now).toISOString())});
+ for(const m of p.contextMarkers)choices.push({time:m.time,label:m.context+" • "+m.action+" crossing • "+fmt(new Date(m.time).toISOString()),marker:m});
+ choices.sort((a,b)=>a.time-b.time);
  for(const [i,q] of choices.entries()){const o=add(select,"option","",q.label);o.value=String(i);}
- add(box,"p","lc-caption","Move across the chart or use the slider to scan date and time. Dashed arrows mark exact astronomical crossings; diamonds mark scheduled execution closes when known. The repeating curve is historical, not projected price.");
+ add(box,"p","lc-caption","Move across the chart or use the slider to scan date and time. Purple NOW marks the report time. Gray windows are past context or occurrences without an eligible upcoming trade; they are not backtested executions. Date/time labels use the scheduled trade close if known; otherwise the exact crossing. Colored arrows mark listed exact crossings; diamonds mark scheduled execution closes when known. The repeating curve is historical, not projected price.");
  function update(t,chosen=null){
   p.cursor=Math.max(p.start,Math.min(p.end,t));range.value=String(Math.round((p.cursor-p.start)/1000));drawProjection(c,p);const state=projectionAt(p,p.cursor);
   const date=fmt(new Date(p.cursor).toISOString());readout.replaceChildren();add(readout,"strong","",date);
   if(state)add(readout,"span","", " · "+state.angle.toFixed(1)+"° (interpolated between crossings) · "+(p.normalized?"Cycle: "+num(state.value):"Historical profile: "+pct(state.value)));
-  const event=chosen||p.markers.find(m=>Math.abs(m.time-p.cursor)<1000||Number.isFinite(m.close)&&Math.abs(m.close-p.cursor)<1000);
-  if(event)add(readout,"div","lc-caption",event.action+" "+event.index+" · crossing "+fmt(new Date(event.time).toISOString())+" · trade close "+(Number.isFinite(event.close)?fmt(new Date(event.close).toISOString()):"not available without a known session schedule"));
+  const event=chosen||[...p.markers,...p.contextMarkers].find(m=>Math.abs(m.time-p.cursor)<1000||Number.isFinite(m.close)&&Math.abs(m.close-p.cursor)<1000);
+  if(event)add(readout,"div","lc-caption",event.context?event.context+" · "+event.action+" crossing "+fmt(new Date(event.time).toISOString())+" · no execution shown":event.action+" "+event.index+" · crossing "+fmt(new Date(event.time).toISOString())+" · trade close "+(Number.isFinite(event.close)?fmt(new Date(event.close).toISOString()):"not available without a known session schedule"));
  }
  function pointer(e){const rect=c.getBoundingClientRect();if(!rect.width)return;const px=(e.clientX-rect.left)/rect.width*c.width,portion=Math.max(0,Math.min(1,(px-100)/(c.width-135))),target=p.start+portion*(p.end-p.start),snap=choices.find(q=>Math.abs(q.time-target)/(p.end-p.start)*(c.width-135)<8);select.value="";update(snap?snap.time:Math.round(target/1000)*1000,snap?.marker);}
  c.addEventListener("pointermove",e=>{if(e.pointerType==="mouse"||e.buttons)pointer(e);});c.addEventListener("pointerdown",pointer);
  range.oninput=()=>{select.value="";update(p.start+Number(range.value)*1000);};select.onchange=()=>{if(select.value!==""){const q=choices[Number(select.value)];if(q)update(q.time,q.marker);}};
- projectionCharts.push({c,p});update(p.start,p.markers[0]);
+ projectionCharts.push({c,p});update(p.now??p.start);
 }
 function renderCycle(r){const root=$(r.mode+"-report");root.replaceChildren();const mode=r.mode,phase=mode==="phase",heading=phase?"Lunar phase cycle":"Lunar zodiac cycle";
  const position=phase?report.position.phaseAngle:report.position.longitude,subNow=$("subchart-now").checked?position:undefined;

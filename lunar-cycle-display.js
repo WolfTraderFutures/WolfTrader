@@ -27,6 +27,13 @@
   const tip=Math.max(lo,Math.min(hi,wanted)),base=tip+direction*head,tail=base+direction*shaft;
   return {up,tip,base,tail};
  }
+ // Compact labels use the actual scheduled execution when known, otherwise
+ // the exact astronomical crossing. The year remains on the timeline axis.
+ function compactTimelineStamp(m,zone){
+  const close=Number.isFinite(m.close),date=new Date(close?m.close:m.time);
+  const parts=Object.fromEntries(new Intl.DateTimeFormat("en-US",{timeZone:zone,month:"numeric",day:"numeric",hour:"numeric",minute:"2-digit",second:"2-digit",hour12:true}).formatToParts(date).map(p=>[p.type,p.value]));
+  return parts.month+"/"+parts.day+" "+parts.hour+":"+parts.minute+((!close||parts.second!=="00")?":"+parts.second:"")+" "+parts.dayPeriod;
+ }
  function windowMarker(position,entry,span){
   if(!Number.isFinite(position))return undefined;
   const offset=((position-entry)%360+360)%360;
@@ -34,7 +41,7 @@
  }
  // Repeat the historical shape on actual astronomical instants. Keep the
  // raw path's 360→0 reset as a break, not a fictitious price jump.
- function buildProjection(path,boundaries,occurrences,entry,direction,normalized=false){
+ function buildProjection(path,boundaries,occurrences,entry,direction,normalized=false,now=null,exit=null){
   if(!path?.length||!boundaries?.length||!occurrences?.length)return null;
   const raw=normalized?normalizePath(path):path;
   const vals=new Map(raw.map(p=>[p.angle,normalized?p.normalized:p.averageReturn]));
@@ -42,7 +49,9 @@
   if(!Number.isFinite(first)||!Number.isFinite(lastExit)||first>=lastExit)return null;
   const after=boundaries.find(b=>b.angle===entry&&b.time>last);
   const end=after?.time??lastExit;
-  const start=first,markers=[],segments=[];let section=[],points=[];
+  const past=Number.isFinite(now)?boundaries.filter(b=>b.angle===entry&&b.time<now):[];
+  // Begin with the complete cycle immediately preceding the current cycle.
+  const start=past.at(-2)?.time??past.at(-1)?.time??first,markers=[],contextMarkers=[],segments=[];let section=[],points=[];
   function addPoint(b,angle){const v=vals.get(angle),point={time:b.time,angle,value:Number.isFinite(v)?v:null};section.push(point);points.push(point);}
   for(const b of boundaries){
    if(b.time<start||b.time>end)continue;
@@ -56,8 +65,18 @@
    markers.push({time:Date.parse(o.entryUTC),close:o.entryCloseUTC?Date.parse(o.entryCloseUTC):null,action:entryAction,index:i+1,angle:entry});
    markers.push({time:Date.parse(o.exitUTC),close:o.exitCloseUTC?Date.parse(o.exitCloseUTC):null,action:exitAction,index:i+1,angle:null});
   });
+  // Keep unlisted astronomical windows visible without calling them trades.
+  if(Number.isFinite(now)&&Number.isFinite(exit)){
+   for(const b of boundaries){
+    if(b.angle!==entry||b.time<start||b.time>last||markers.some(m=>m.action===entryAction&&Math.abs(m.time-b.time)<1))continue;
+    const x=boundaries.find(v=>v.angle===exit&&v.time>b.time);
+    if(!x||x.time>end)continue;
+    const context=b.time<now?"Past context":"Not eligible in upcoming list";
+    contextMarkers.push({time:b.time,close:null,action:entryAction,context},{time:x.time,close:null,action:exitAction,context});
+   }
+  }
   const dateEnd=Math.max(end,...markers.map(m=>Number.isFinite(m.close)?m.close:m.time));
-  return {start,end:dateEnd,shapeEnd:end,complete:!!after,markers,segments,points,normalized,count:occurrences.length};
+  return {start,end:dateEnd,shapeEnd:end,complete:!!after,markers,contextMarkers,now:Number.isFinite(now)&&now>=start&&now<=dateEnd?now:null,segments,points,normalized,count:occurrences.length};
  }
  function projectionAt(projection,t){
   const points=projection?.points||[];
@@ -71,7 +90,7 @@
   const value=Number.isFinite(a.value)&&Number.isFinite(b.value)?a.value+(b.value-a.value)*f:null;
   return {angle,value};
  }
- const api={normalizePath,windowRanges,formatInstant,tradeArrowGeometry,windowMarker,buildProjection,projectionAt};
+ const api={normalizePath,windowRanges,formatInstant,tradeArrowGeometry,windowMarker,compactTimelineStamp,buildProjection,projectionAt};
  if(typeof module!=="undefined"&&module.exports)module.exports=api;
  else root.LunarCycleDisplay=api;
 })(typeof globalThis!=="undefined"?globalThis:this);

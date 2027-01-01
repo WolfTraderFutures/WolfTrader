@@ -67,7 +67,7 @@ async function report(input,{now=new Date(),getCandles=market.candles}={}){
    if(wins.length){
     const prep=futureEvents(mode,angles,now,count);
     for(const w of wins)w.upcoming=project(w,mode,now,count,prep);
-    r.futureBoundaries=[...prep.events].flatMap(([angle,times])=>times.map(time=>({angle,time}))).sort((a,b)=>a.time-b.time);
+    r.futureBoundaries=csv.events(+now-70*day,+now,mode,r.step).map(({angle,time})=>({angle,time})).concat([...prep.events].flatMap(([angle,times])=>times.map(time=>({angle,time})))).sort((a,b)=>a.time-b.time);
    }
    results.push(r);
   }
@@ -81,7 +81,7 @@ function uploadReport(input,{symbol,years,step,minSamples,maximumSpan,count,now}
   const resolution=mode==="phase"?step:30,mapped=csv.mapCycles(data.timeline,mode,resolution);
   const r=study(null,mode,resolution,minSamples,{mapped,maximumSpan});
   const wins=Object.values(r.efficiency).filter(Boolean);
-  if(wins.length){const list=csv.events(+now,+now+400*day,mode,resolution);for(const w of wins)w.upcoming=csv.upcoming(w,mode,resolution,now,count,data,list);r.futureBoundaries=list.map(({angle,time})=>({angle,time}));}
+  if(wins.length){const list=csv.events(+now,+now+400*day,mode,resolution);for(const w of wins)w.upcoming=csv.upcoming(w,mode,resolution,now,count,data,list);r.futureBoundaries=csv.events(+now-70*day,+now,mode,resolution).concat(list).map(({angle,time})=>({angle,time}));}
   results.push(r);
  }
  const warning="Historical optimizations can overfit. Gross close-to-close returns exclude fees, borrow, slippage and dividends. CSV prices are supplied by the user; corporate-action adjustments are unknown. "+(data.session==="observed"?"Observed bars only: scheduled closures and missing prices cannot be independently distinguished. Gaps above seven days invalidate affected cycles; future trade closes are not projected without a known session schedule.":"The NYSE regular-session grid is used; missing expected bars invalidate affected observations.")+" Explicit CSV UTC offsets override the selected source time zone.";

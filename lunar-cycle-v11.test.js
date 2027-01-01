@@ -102,3 +102,23 @@ test("future timelines preserve exact intraday crossing and scheduled bar closes
   assert(Math.abs(display.projectionAt(raw,mid).angle-step/2)<1e-9);
  }
 });
+
+test("previous and current cycles remain visible even if first eligible daily trade is in March",()=>{
+ const {futureEvents,project}=require("./lunar-cycle-service"),mode="phase",step=15,win={entry:105,exit:120,direction:"short"};
+ const future=futureEvents(mode,Array.from({length:24},(_,i)=>i*15),now,6);
+ const upcoming=project(win,mode,now,6,future);
+ assert.equal(upcoming[0].entryUTC.slice(0,10),"2027-03-16");
+ const bounds=csv.events(+now-70*86400000,+now,mode,step).concat([...future.events].flatMap(([angle,times])=>times.map(time=>({angle,time})))).sort((a,b)=>a.time-b.time);
+ const path=Array.from({length:25},(_,i)=>({angle:i*15,averageReturn:Math.sin(i)}));
+ const p=display.buildProjection(path,bounds,upcoming,win.entry,win.direction,true,+now,win.exit);
+ assert(p.start<+now-30*86400000);assert.equal(p.now,+now);assert(display.projectionAt(p,+now));
+ assert.equal(p.markers.length,12);assert.equal(p.markers[0].time,ms(upcoming[0].entryUTC));
+ for(const day of ["2027-01-17","2027-02-15","2027-06-12"]){
+  assert(p.contextMarkers.some(m=>new Date(m.time).toISOString().slice(0,10)===day&&m.context==="Not eligible in upcoming list"));
+ }
+ assert(p.contextMarkers.some(m=>m.context==="Past context"));
+ assert(p.contextMarkers.every(m=>m.close===null));
+ assert.equal(display.compactTimelineStamp(p.markers[0],"America/New_York"),"3/16 4:00 PM");
+ assert.equal(display.compactTimelineStamp({time:ms("2027-01-07T20:24:18Z"),close:null},"America/New_York"),"1/7 3:24:18 PM");
+ assert.equal(display.compactTimelineStamp({time:ms("2027-01-07T20:24:18Z"),close:ms("2027-01-07T20:30:00Z")},"America/New_York"),"1/7 3:30 PM");
+});

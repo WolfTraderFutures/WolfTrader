@@ -1,4 +1,4 @@
-# Lunar Cycle Analysis V1.2 Beta
+# Lunar Cycle Analysis V1.2.1 Beta
 
 Independent, permission-gated module at `/lunar-cycle`. The existing Lunar Calendar is unchanged. Administrators have access by default; members need an explicit **Lunar Cycle Analysis** group permission. No migration grants it to existing groups.
 
@@ -32,3 +32,7 @@ Run `node --test lunar-cycle.test.js lunar-cycle-v11.test.js lunar-engine.test.j
 - All angular boundaries use actual UTC astronomical crossing times, respecting variation in cycle length. The draggable/hover cursor, native range, and event jump selector show full date and time in the selected display zone. Between exact boundaries the profile and angle are linearly interpolated for display only.
 - Green/red action arrows mark astronomical crossings, and diamonds mark eligible scheduled trade closes if available. Uploaded intraday files keep their configured bar interval; no daily fallback is assumed. Observed-only session files cannot project future execution closes.
 - Values repeat the historical underlying path, not a future price/return forecast or compounded strategy path. Raw historical returns reset at the cycle boundary; normalized curves are continuous.
+
+## V1.2.1 previous/current cycle context
+- The full preceding cycle and current partial cycle are displayed before the future eligible occurrences. A fixed NOW line separates past from future; the independent cursor starts there. Gray context windows include past crossings and future windows omitted by the eligible-occurrence rules. They do not imply historical executions or alter the four rankings, reported statistics, or upcoming-trade table. All crossing timestamps continue to use the ephemeris and retain intraday precision.
+- Timeline labels include compact month/day and precise time, using the known scheduled trade close or the crossing time when no close is available. Entry and exit label lanes are allocated to avoid overlap; years appear on the time axis.
