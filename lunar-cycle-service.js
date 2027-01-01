@@ -1,6 +1,6 @@
 "use strict";
 const lunar=require("./lunar-engine"),exchange=require("./exchange-sessions"),market=require("./market-data"),{study}=require("./lunar-cycle-study");
-const csv=require("./lunar-cycle-csv"),{reconcile}=require("./lunar-cycle-reconcile");
+const csv=require("./lunar-cycle-csv"),{compareCycles}=require("./lunar-cycle-reconcile");
 const {Worker,isMainThread,workerData,parentPort}=require("node:worker_threads");
 const norm=x=>((x%360)+360)%360,day=86400000;
 const shift=(d,n)=>new Date(Date.parse(d)+n*day).toISOString().slice(0,10);
@@ -32,7 +32,7 @@ function project(w,mode,now=new Date(),count=6,prepared){
  }
  return out;
 }
-const VERSION="1.7.0",LIMIT=120000;
+const VERSION="1.8.0",LIMIT=120000;
 let active=false,worker=null,sequence=0;
 const priceCache=new Map(),reportCache=new Map();
 function remember(cache,key,value,max){if(cache.size>=max)cache.delete(cache.keys().next().value);cache.set(key,value);}
@@ -130,11 +130,11 @@ function calculate(input,s,raw,providerName,progress){
   for(const w of [...Object.values(r.efficiency).filter(Boolean),...Object.values(r.opportunities).flat()])w.upcoming=csv.upcoming(w,mode,step,now,count,info,future);
   r.futureBoundaries=future.map(({angle,time})=>({angle,time}));results.push(r);
  }
- progress({stage:"Comparing four methods on a common holdout",percent:80});
- const reconciliation=reconcile(timeline,results,{now,count,step,minSamples,maximumSpan,maxHolding,session:info.session,minutes:info.minutes,daily:info.daily,boundaries:bounds,timing:"prior"});
+ progress({stage:"Comparing the two cycles on a common holdout",percent:80});
+ const comparison=compareCycles(timeline,results,{step,minSamples,maximumSpan,maxHolding,boundaries:bounds,timing:"prior"});
  progress({stage:"Preparing charts, trade dates and exports",percent:95});
  const warning="Historical results are not forecasts. Gross returns exclude fees, borrow, slippage and dividends. Prior eligible closes are used consistently; same-close windows cannot be traded. "+(isCSV&&info.session==="observed"?"Observed bars only: gaps over seven days invalidate affected cycles; future trade closes are unverified. ":"")+"Holdout results are separately labeled.";
- return {version:VERSION,symbol,years,...meta,step,minSamples,maximumSpan,count,maxHolding:Number.isFinite(maxHolding)?maxHolding:null,topCount,executionTiming:"Prior eligible close",now:now.toISOString(),position:lunar.position(now),results,reconciliation,warning};
+ return {version:VERSION,symbol,years,...meta,step,minSamples,maximumSpan,count,maxHolding:Number.isFinite(maxHolding)?maxHolding:null,topCount,executionTiming:"Prior eligible close",now:now.toISOString(),position:lunar.position(now),results,comparison,warning};
 }
 if(!isMainThread&&workerData?.kind==="lunar-report")parentPort.on("message",({id,input,settings,raw,providerName})=>{
  try{parentPort.postMessage({id,result:calculate(input,settings,raw,providerName,progress=>parentPort.postMessage({id,progress}))});}
