@@ -4,7 +4,17 @@ const DAY=86400000,CENTER=29.53,norm=x=>((x%360)+360)%360;
 function epochFor(sessions){if(!sessions?.length)throw Error("Lunar Adjusted needs a dated session grid.");return Date.parse(sessions[0].date+"T16:00:00Z");}
 function mappedFor(sessions,cycleDays,step,epoch,phaseShiftDays=0){
  const n=360/step,cycles=new Map(),missing=[0],anchor=epoch+phaseShiftDays*DAY;
- for(let i=0;i<sessions.length;i++){const s=sessions[i],t=Date.parse(s.date+"T16:00:00Z"),elapsed=(t-anchor)/DAY,deg=norm(elapsed/cycleDays*360),k=Math.floor(elapsed/cycleDays*n),c=Math.floor(k/n),bin=((k%n)+n)%n;missing.push(missing[i]+(s.close===undefined?1:0));if(c<0||!Number.isFinite(s.close))continue;if(!cycles.has(c))cycles.set(c,Array(n).fill(null));if(!cycles.get(c)[bin])cycles.get(c)[bin]={price:Number(s.close),date:s.date,angle:deg,index:i};}
+ for(let i=0;i<sessions.length;i++)missing.push(missing[i]+(s sessions[i].close===undefined?1:0));
+ const first=Date.parse(sessions[0].date+"T16:00:00Z"),last=Date.parse(sessions.at(-1).date+"T16:00:00Z");
+ const k0=Math.floor(((first-anchor)/DAY)/cycleDays*n)-1,k1=Math.ceil(((last-anchor)/DAY)/cycleDays*n)+1;
+ for(let k=k0;k<=k1;k++){
+  const t=anchor+(k/n)*cycleDays*DAY,idx=sessions.findIndex(s=>Date.parse(s.date+"T16:00:00Z")>=t);
+  if(idx<0)continue;
+  const c=Math.floor(k/n),bin=((k%n)+n)%n,s=sessions[idx];
+  if(c<0||!Number.isFinite(s.close))continue;
+  if(!cycles.has(c))cycles.set(c,Array(n).fill(null));
+  if(!cycles.get(c)[bin])cycles.get(c)[bin]={price:Number(s.close),date:s.date,angle:bin*step,index:idx};
+ }
  return {cycles,missing};
 }
 function score(r,criterion){const vals=Object.values(r.efficiency||{}).filter(Boolean);if(!vals.length)return -Infinity;return Math.max(...vals.map(v=>criterion==="profitability"?Number(v.averageReturn)||-Infinity:Number(v.winRate)||-Infinity));}
