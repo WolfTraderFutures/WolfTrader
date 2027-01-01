@@ -32,7 +32,7 @@ function project(w,mode,now=new Date(),count=6,prepared){
  }
  return out;
 }
-const VERSION="1.9.0",LIMIT=120000;
+const VERSION="1.9.1",LIMIT=120000;
 let active=false,worker=null,sequence=0;
 const priceCache=new Map(),reportCache=new Map();
 function remember(cache,key,value,max){if(cache.size>=max)cache.delete(cache.keys().next().value);cache.set(key,value);}
@@ -100,6 +100,45 @@ function addSessionIndices(timeline,daily,zone){
  for(const b of timeline){const d=daily||!f?new Date(b.time).toISOString().slice(0,10):f.format(b.time);if(d!==last){index++;last=d;}b.sessionIndex=index;}
  return timeline;
 }
+// Underlying market seasonality, independent of the lunar trade rankings.
+// Exchange-date close-to-close daily returns. Only complete date groups enter
+// historical weekly statistics. Recent weekdays pool the last two full months.
+function marketSeasonality(timeline,info,now){
+ const nyse=info.session==="nyse",zone=nyse?"America/New_York":info.zone||"UTC",date=t=>lunar.local(t,zone).date;
+ const today=date(+now),month=today.slice(0,7),recentStart=new Date(Date.UTC(+month.slice(0,4),+month.slice(5)-3,1)).toISOString().slice(0,10),recentEnd=month+"-01";
+ const first=date(timeline[0].time),last=date(timeline.at(-1).time),closes=new Map();
+ // NYSE close timestamps are always on the same UTC date as their trading date.
+ const byDate=t=>nyse?new Date(t).toISOString().slice(0,10):date(t);
+ for(const bar of timeline){const d=byDate(bar.time);closes.set(d,bar);}
+ const monthEnd=d=>new Date(Date.UTC(+d.slice(0,4),+d.slice(5,7),0)).toISOString().slice(0,10);
+ let dates;
+ if(nyse){
+  const start=[first.slice(0,7)+"-01",exchange.coverage.start].sort().at(-1),end=[monthEnd(last),exchange.coverage.end].sort()[0];
+  dates=exchange.schedule(start,end).map(v=>({date:v.date,close:closes.get(v.date)?.time===Date.parse(v.close)?closes.get(v.date).close:null}));
+ }else dates=[...closes.entries()].filter(([d])=>d<today||info.daily).map(([date,b])=>({date,close:b.close,gap:b.gap}));
+ const daily={},weekly={},weekdays={},groups=new Map();
+ function record(bucket,key,r){(bucket[key]??=[]).push(r);}
+ for(let i=0;i<dates.length;i++){
+  const v=dates[i],prev=dates[i-1],d=v.date,key=d.slice(0,7)+"-"+(Math.floor((+d.slice(8)-1)/7)+1);
+  if(!groups.has(key))groups.set(key,[]);const group=groups.get(key);
+  const valid=prev&&Number.isFinite(prev.close)&&prev.close>0&&Number.isFinite(v.close)&&v.close>0&&d<=today&&!v.gap&&(nyse||Date.parse(d)-Date.parse(prev.date)<=7*day);
+  const r=valid?100*(v.close/prev.close-1):null;group.push(r);
+  if(r===null)continue;
+  record(daily,d.slice(5),r);
+  if(d>=recentStart&&d<recentEnd)record(weekdays,String(new Date(d+"T00:00:00Z").getUTCDay()),r);
+ }
+ for(const [key,returns] of groups){
+  const ym=key.slice(0,7),week=+key.slice(8),start=ym+"-"+String(1+(week-1)*7).padStart(2,"0"),end=ym+"-"+String(Math.min(week*7,+monthEnd(ym+"-01").slice(8))).padStart(2,"0");
+  // Observed-only files cannot certify a full exchange week; require date coverage
+  // on either side of the block and no excessive gap. NYSE uses all expected days.
+  if((!nyse&&(start<first||end>last))||end>=today||!returns.length||returns.some(r=>r===null))continue;
+  record(weekly,ym.slice(5)+"-"+week,100*(returns.reduce((p,r)=>p*(1+r/100),1)-1));
+ }
+ const summarize=bucket=>Object.fromEntries(Object.entries(bucket).map(([key,values])=>[key,{samples:values.length,upRate:100*values.filter(v=>v>0).length/values.length,averageReturn:values.reduce((a,b)=>a+b,0)/values.length}]));
+ const futureEnd=[new Date(+now+420*day).toISOString().slice(0,10),exchange.coverage.end].sort()[0],futureStart=[month+"-01",exchange.coverage.start].sort().at(-1);
+ const sessions=nyse&&futureStart<=futureEnd?exchange.schedule(futureStart,futureEnd).map(v=>v.date):null;
+ return {zone,session:nyse?"nyse":"observed",recentStart,recentEnd,daily:summarize(daily),weekly:summarize(weekly),weekdays:summarize(weekdays),sessions,calendarStart:futureStart,calendarEnd:futureEnd};
+}
 function calculate(input,s,raw,providerName,progress){
  const {symbol,years,step,minSamples,maximumSpan,count,now,maxHolding,maxProfitHolding,topCount,isCSV}=s;
  let info,timeline,meta;
@@ -134,10 +173,10 @@ function calculate(input,s,raw,providerName,progress){
  const comparison=compareCycles(timeline,results,{step,minSamples,maximumSpan,maxHolding,maxProfitHolding,boundaries:bounds,timing,enforceHolding:true});
  progress({stage:"Preparing charts, trade dates and exports",percent:95});
  const warning="Historical results are not forecasts. Gross returns exclude fees, borrow, slippage and dividends. Same-close windows cannot be traded. Daily NYSE uses crossing-date close or preceding close on nontrading dates; other imports use prior eligible bars. "+(isCSV&&info.session==="observed"?"Observed bars only: gaps over seven days invalidate affected cycles; future trade closes are unverified. ":"")+"Holdout results are separately labeled.";
- return {version:VERSION,symbol,years,...meta,step,minSamples,maximumSpan,count,maxHolding:Number.isFinite(maxHolding)?maxHolding:null,maxProfitHolding:Number.isFinite(maxProfitHolding)?maxProfitHolding:null,topCount,executionTiming:timing==="session"?"Trading-date close / prior close on closures":"Prior eligible bar close",now:now.toISOString(),position:lunar.position(now),results,comparison,warning};
+ return {version:VERSION,symbol,years,...meta,seasonality:marketSeasonality(timeline,info,now),step,minSamples,maximumSpan,count,maxHolding:Number.isFinite(maxHolding)?maxHolding:null,maxProfitHolding:Number.isFinite(maxProfitHolding)?maxProfitHolding:null,topCount,executionTiming:timing==="session"?"Trading-date close / prior close on closures":"Prior eligible bar close",now:now.toISOString(),position:lunar.position(now),results,comparison,warning};
 }
 if(!isMainThread&&workerData?.kind==="lunar-report")parentPort.on("message",({id,input,settings,raw,providerName})=>{
  try{parentPort.postMessage({id,result:calculate(input,settings,raw,providerName,progress=>parentPort.postMessage({id,progress}))});}
  catch(e){parentPort.postMessage({id,error:e.message||"Lunar analysis failed."});}
 });
-module.exports={report,project,futureEvents,inspectCSV:csv.inspect};
+module.exports={report,project,futureEvents,inspectCSV:csv.inspect,marketSeasonality};
