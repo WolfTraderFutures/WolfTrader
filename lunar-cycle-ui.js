@@ -1,7 +1,7 @@
 "use strict";
 const $=id=>document.getElementById(id),signs=["♈ Aries","♉ Taurus","♊ Gemini","♋ Cancer","♌ Leo","♍ Virgo","♎ Libra","♏ Scorpio","♐ Sagittarius","♑ Capricorn","♒ Aquarius","♓ Pisces"],phases=["New Moon","First Quarter","Full Moon","Third Quarter"],keys=["profitableLong","profitableShort","probabilityLong","probabilityShort"],titles=["Most profitable long","Most profitable short","Highest probability long","Highest probability short"];
-let report=null,selected="phase",charts=[],projectionCharts=[],comparisonCriterion="probability",printing=false,csvText=null,fileVersion=0,providerSymbol="MU",uploadSymbol="IMPORTED_CSV",sourceMode="provider",analysisController=null;
-const {normalizePath,windowRanges,formatInstant,tradeArrowGeometry,windowMarker,compactTimelineStamp,buildProjection,projectionAt}=LunarCycleDisplay;
+let report=null,selected="phase",charts=[],projectionCharts=[],masterChart=null,masterMonth=null,masterFilter="all",comparisonCriterion="probability",printing=false,csvText=null,fileVersion=0,providerSymbol="MU",uploadSymbol="IMPORTED_CSV",sourceMode="provider",analysisController=null;
+const {normalizePath,windowRanges,formatInstant,tradeArrowGeometry,windowMarker,compactTimelineStamp,buildProjection,projectionAt,planningRows}=LunarCycleDisplay;
 const EASTERN="America/New_York",displayZone=()=>$("display-zone").value||EASTERN,normalized=()=>$("cycle-display").value==="normalized";
 const phaseGlyphs=["🌑","🌒","🌓","🌔","🌕","🌖","🌗","🌘"];
 const fmt=v=>formatInstant(v,displayZone()),holding=()=>report.holdingUnit==="bars"?"bars":"sessions";
@@ -14,13 +14,15 @@ function download(blob,name){const url=URL.createObjectURL(blob),a=el("a");a.hre
 function notice(msg,error=false){$("status").textContent=msg;$("status").classList.toggle("lc-error",error);}
 async function copyText(text){try{await navigator.clipboard.writeText(text);notice("Copied to clipboard.");}catch{notice("Clipboard unavailable in this browser. Use Download CSV instead.",true);}}
 function panel(parent,title,subtitle){const p=add(parent,"section","panel"),head=add(p,"div","lc-heading"),labels=add(head,"div");add(labels,"h2","",title);if(subtitle)add(labels,"small","",subtitle);return {p,head};}
-function cycleName(mode){return mode==="phase"?"Lunar phase (True Lunar Phase)":"Lunar zodiac";}
+function cycleName(mode){return mode==="phase"?"Lunar phase (True Lunar Phase)":mode==="combined"?"True Lunar Phase + Zodiac":"Lunar zodiac";}
 function criterionName(){return comparisonCriterion==="probability"?"Highest probability":"Most profitable";}
 function reportHistory(){return (report.source==="csv"?fmt(report.start):report.start)+" → "+(report.source==="csv"?fmt(report.end):report.end);}
 function reportInterval(){return report.source==="csv"?(report.interval==="daily"?"Daily":report.interval+"-minute")+" bars · "+(report.session==="nyse"?"NYSE regular":"Observed sessions"):"Daily bars · NYSE regular";}
 function setupText(mode,w){return lab(mode,w.entry)+" → "+lab(mode,w.exit)+" · "+w.span+"° · "+w.samples+" trades · Win rate "+pct(w.winRate)+" · Avg. gross return "+pct(w.averageReturn);}
-const occurrenceColumns=["Entry crossing","Entry trade close","Exit crossing","Exit trade close","Historical win rate","Avg. gross return"];
-function occurrenceRows(w){return (w.upcoming||[]).map(v=>[fmt(v.entryUTC),closeLabel(v.entryCloseUTC),fmt(v.exitUTC),closeLabel(v.exitCloseUTC),pct(w.winRate),pct(w.averageReturn)]);}
+const occurrenceColumns=["Status","Entry crossing","Entry trade close","Exit crossing","Exit trade close","Historical win rate","Avg. gross return","Trading sessions"];
+function occurrences(w){return [...(w.recent||[]),...(w.upcoming||[])];}
+function occurrenceRows(w){return occurrences(w).map(v=>[v.status||"Upcoming",fmt(v.entryUTC),closeLabel(v.entryCloseUTC),fmt(v.exitUTC),closeLabel(v.exitCloseUTC),pct(w.winRate),pct(w.averageReturn),v.sessions??"—"]);}
+function occurrenceTable(p,w){const next=occurrences(w).findIndex(v=>v.status==="Upcoming");return table(p,occurrenceColumns,occurrenceRows(w),null,i=>i===next?"lc-next":"");}
 function setupHeading(title,w){return title+" · Win rate "+pct(w.winRate)+" · Avg. return "+pct(w.averageReturn);}
 function exportPalette(){const light=printing||document.body.classList.contains("light");return {bg:light?"#ffffff":"#111d2e",fg:light?"#28384d":"#e6ebf4",muted:light?"#526174":"#b3c1d4",grid:light?"#dbe3ec":"#314259",blue:light?"#2269bd":"#67aaf7",gold:light?"#a36b00":"#f0bf5f",green:light?"#147c55":"#5bd1a5",red:light?"#b73e4b":"#fb8b98",purple:light?"#7a348f":"#bf9cf2",amber:light?"#9b6700":"#eeb759"};}
 function composeExport(c,meta){
@@ -86,7 +88,7 @@ function draw(c,o,small){const light=printing||document.body.classList.contains(
  if(o.kind==="window"&&values.length){const points=o.series[0].values,entry=points[0],exit=points.at(-1);for(const [point,label,color,left] of [[entry,o.direction==="long"?"BUY":"SHORT",o.direction==="long"?green:red,true],[exit,o.direction==="long"?"SELL":"COVER",o.direction==="long"?red:green,false]]){const xx=x(point.a),yy=y(point.y);ctx.fillStyle=color;ctx.beginPath();ctx.arc(xx,yy,7,0,Math.PI*2);ctx.fill();const arrow=drawTradeArrow(ctx,label,xx,yy,L,R,T,B,34,20,10);ctx.font="bold 22px system-ui";ctx.textAlign=left?"left":"right";ctx.fillText(label,arrow.x+(left?14:-14),arrow.base);}}
  if(!values.length){ctx.fillStyle=muted;ctx.font="24px system-ui";ctx.textAlign="center";ctx.fillText("Insufficient historical observations",W/2,H/2);}
 }
-function table(parent,headings,rows,highlight){const wrap=add(parent,"div","lc-table"),t=add(wrap,"table"),h=add(add(t,"thead"),"tr");headings.forEach(v=>add(h,"th","",v));const body=add(t,"tbody");rows.forEach((row,i)=>{const tr=add(body,"tr");row.forEach((v,j)=>add(tr,"td",highlight?.(i,j)?"lc-highlight":"",String(v??"—")));});return {text:[headings,...rows].map(r=>r.join("\t")).join("\n"),rows:[headings,...rows]};}
+function table(parent,headings,rows,highlight,rowClass){const wrap=add(parent,"div","lc-table"),t=add(wrap,"table"),h=add(add(t,"thead"),"tr");headings.forEach(v=>add(h,"th","",v));const body=add(t,"tbody");rows.forEach((row,i)=>{const tr=add(body,"tr",rowClass?.(i));row.forEach((v,j)=>add(tr,"td",highlight?.(i,j)?"lc-highlight":"",String(v??"—")));});return {text:[headings,...rows].map(r=>r.join("\t")).join("\n"),rows:[headings,...rows]};}
 function tableTools(head,t){const actions=add(head,"div","chart-actions");btn(actions,"Copy table",()=>copyText(t.text));}
 function legend(p,items){const box=add(p,"div","lc-legend");items.forEach(([color,label])=>{const s=add(box,"span");const mark=add(s,"i","swatch");mark.style.background=color;s.append(document.createTextNode(label));});}
 // Calendar-time timeline: x coordinates are absolute UTC instants, not
@@ -199,7 +201,7 @@ function renderBehavior(root,r){
 }
 function renderOpportunities(root,r){
  if(!r.opportunities)return;
- const a=panel(root,"Top distinct trading opportunities","Probability: "+(report.maxHolding?"1–"+report.maxHolding+" trading sessions":"full cycle")+" · profitability and return per session use the full allowed segment. Training-selected windows with separate holdout when sufficient.");
+ const a=panel(root,"Top distinct trading opportunities","Probability: "+(report.maxHolding?"1–"+report.maxHolding+" trading sessions":"full cycle")+" · profitability: "+(report.maxProfitHolding?"1–"+report.maxProfitHolding+" trading sessions":"full cycle")+" (also return per session). Training-selected windows with separate holdout when sufficient.");
  const groups=[["probabilityLong","Probability · long"],["probabilityShort","Probability · short"],["profitableLong","Profitability · long"],["profitableShort","Profitability · short"],["efficientLong","Return/session · long"],["efficientShort","Return/session · short"]];
  for(const [key,title] of groups){
   const d=add(a.p,"details","lc-context");d.open=key.startsWith("probability");add(d,"summary","",title);
@@ -207,7 +209,7 @@ function renderOpportunities(root,r){
   if(!list.length){add(d,"p","lc-caption","No eligible windows for this setting. Try a longer history or holding period.");continue;}
   add(d,"p","lc-caption",list[0].selection==="training"?"Selected using training cycles only; holdout is independent.":"Full-history selection only; insufficient independent holdout.");
   table(d,["Rank","Entry → exit","Win rate","Avg return","Avg / max sessions","Return/session","Avg win / loss","Positive years","N","Holdout win / return / N"],list.map((w,i)=>[i+1,lab(r.mode,w.entry)+" → "+lab(r.mode,w.exit),pct(w.winRate),pct(w.averageReturn),num(w.averageSessions)+" / "+w.maxSessions,pct(w.returnPerSession),pct(w.averageWin)+" / "+pct(w.averageLoss),w.positiveYears+" / "+w.years,w.samples,w.holdout&&w.holdout.samples?pct(w.holdout.winRate)+" / "+pct(w.holdout.averageReturn)+" / "+w.holdout.samples:"Unavailable"]));
-  for(const [i,w] of list.entries()){const q=add(d,"details","lc-context");add(q,"summary","",title+" #"+(i+1)+" · next dates");if(w.upcoming?.length)table(q,occurrenceColumns,occurrenceRows(w));else add(q,"p","lc-caption","No eligible upcoming dates within the schedule and holding limit.");}
+  for(const [i,w] of list.entries()){const q=add(d,"details","lc-context");add(q,"summary","",title+" #"+(i+1)+" · next dates");if(occurrences(w).length)occurrenceTable(q,w);else add(q,"p","lc-caption","No eligible upcoming dates within the schedule and holding limit.");}
  }
 }
 function renderCycle(r){const root=$(r.mode+"-report");root.replaceChildren();const mode=r.mode,phase=mode==="phase",heading=phase?"Lunar phase cycle":"Lunar zodiac cycle";
@@ -227,14 +229,14 @@ function renderCycle(r){const root=$(r.mode+"-report");root.replaceChildren();co
  const detail=add(a.p,"details","lc-context"),ds=add(detail,"summary","","View original selected-cohort trade path"),dh=add(detail,"div","lc-heading");makeChart(detail,dh,{mode,kind:"window",start:w.entry,span:w.span,step:r.step,direction:w.direction,setupWindow:w,marker:windowMarker(subNow,w.entry,w.span),markerLabelBottom:true,title:titles[j]+" cohort trade path",series:[{color:w.direction==="long"?"green":"red",values:w.path.map(p=>({a:p.angle,y:p.averageReturn}))}]},small);
  const stats=add(a.p,"div","lc-stats");for(const [label,v,focus] of [["Win rate",pct(w.winRate),j>=2],["Average return",pct(w.averageReturn),j<2],["Trades / avg. "+unit,w.samples+" / "+num(w.averageHolding),false]]){const n=add(stats,"div",focus?"focus":"");add(n,"small","",label);add(n,"b","",v);}return a;}
  keys.forEach((k,j)=>historicalSetup(four,k,j,true));
- const eff=panel(root,"Efficiency Test","Ranked by average return or win rate. Probability windows obey the selected holding limit; ties favor shorter holds.");const er=keys.map((k,i)=>{const w=r.efficiency[k];return w?[titles[i],lab(mode,w.entry),lab(mode,w.exit),pct(w.averageReturn),pct(w.winRate),w.samples,num(w.averageHolding)]:[titles[i],"—","—","—","—","—","—"];});tableTools(eff.head,table(eff.p,["Setup","Entry boundary","Exit boundary","Average return","Win rate","Trades","Avg. "+unit],er,(i,j)=>i<2?j===3:j===4));
+ const eff=panel(root,"Efficiency Test","Ranked by average return or win rate. Each ranking obeys its own selected holding limit; ties favor shorter holds.");const er=keys.map((k,i)=>{const w=r.efficiency[k];return w?[titles[i],lab(mode,w.entry),lab(mode,w.exit),pct(w.averageReturn),pct(w.winRate),w.samples,num(w.averageHolding)]:[titles[i],"—","—","—","—","—","—"];});tableTools(eff.head,table(eff.p,["Setup","Entry boundary","Exit boundary","Average return","Win rate","Trades","Avg. "+unit],er,(i,j)=>i<2?j===3:j===4));
  add(root,"h2","lc-subhead","Upcoming segment occurrences");
  keys.forEach((k,i)=>{const w=r.efficiency[k],d=add(root,"div","lc-setup-detail");
   historicalSetup(d,k,i,false);
   if(!w)return;
   const a=panel(d,report.symbol+" · "+cycleName(mode)+" · "+titles[i]+" · Upcoming segment occurrences",setupText(mode,w)+" · "+displayZone());
-  if(!w.upcoming?.length){add(a.p,"p","lc-message","No eligible upcoming occurrences in the available calendar.");return;}
-  tableTools(a.head,table(a.p,occurrenceColumns,occurrenceRows(w)));
+  if(!occurrences(w).length){add(a.p,"p","lc-message","No eligible occurrences in the available calendar.");return;}
+  tableTools(a.head,occurrenceTable(a.p,w));
   makeProjection(d,r,w,titles[i]);
  });
  const road=panel(root,"Segment roadmap","Per-boundary historical statistics; all returns are long-direction underlying returns.");tableTools(road.head,table(road.p,["From","To","Average return","Up probability","Trades","Avg. "+unit],r.intervals.map(i=>[lab(mode,i.angle),lab(mode,i.exit),pct(i.averageReturn),pct(i.winRate),i.samples,num(i.averageHolding)])));
@@ -260,13 +262,47 @@ function renderOverview(){
  }
  add(a.p,"p","lc-caption","Holdout: "+fmt(r.holdoutStart)+" → "+fmt(r.end)+". Choose any method below or select its result above. Drawdown is closed-trade only. Past performance is not predictive.");
 }
+function monthKey(t){return fmt(new Date(t).toISOString()).slice(0,7);}
+function wallDay(t){const p=Object.fromEntries(new Intl.DateTimeFormat("en-US",{timeZone:displayZone(),year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(t)).map(p=>[p.type,p.value]));return Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute)/86400000;}
+function monthBounds(month){const [y,m]=month.split("-").map(Number);return [Date.UTC(y,m-1,1)/86400000,Date.UTC(y,m,1)/86400000];}
+function selectedMasterRows(){const [a,b]=monthBounds(masterMonth);return planningRows(report.results).filter(r=>wallDay(r.start)<b&&wallDay(r.end)>a&&(masterFilter==="all"||r.direction===masterFilter));}
+function overlapText(list){return [...new Set(list.map(v=>fmt(new Date(v.start).toISOString())+" → "+fmt(new Date(v.end).toISOString())+(v.verified?"":" (unverified)")))].join("; ")||"—";}
+function masterRows(rows){return rows.map(r=>[fmt(new Date(r.start).toISOString()),fmt(new Date(r.end).toISOString()),methodNames[r.mode],titles[keys.indexOf(r.key)],r.status,pct(r.winRate),pct(r.averageReturn),overlapText(r.agreements),overlapText(r.conflicts)]);}
+const masterColumns=["Entry / crossing","Exit / crossing","Method","Setup","Status","Historical win rate","Avg. gross return","Agreement intervals","Conflict intervals"];
+function drawMaster(c,rows,month){
+ const ctx=c.getContext("2d"),P=exportPalette(),W=c.width,H=c.height,L=305,R=W-42,T=52,dy=48,[a,b]=monthBounds(month),x=t=>L+(Math.max(a,Math.min(b,wallDay(t)))-a)/(b-a)*(R-L);
+ ctx.fillStyle=P.bg;ctx.fillRect(0,0,W,H);ctx.font="18px system-ui";ctx.textAlign="center";
+ for(let d=0;d<b-a;d++){const xx=L+d/(b-a)*(R-L);ctx.fillStyle=P.grid;ctx.fillRect(xx,T,1,dy*9);if(d%5===0||d===b-a-1){ctx.fillStyle=P.muted;ctx.fillText(String(d+1),xx,T-15);}}
+ for(const [i,mode] of reportModes.entries())for(const [j,k] of keys.entries()){
+  const y=T+(i*4+j)*dy;ctx.fillStyle=P.fg;ctx.textAlign="right";ctx.fillText((mode==="phase"?"Phase":"Zodiac")+" · "+titles[j],L-12,y+27);ctx.fillStyle=P.grid;ctx.fillRect(L,y+dy-1,R-L,1);
+  for(const row of rows.filter(r=>r.mode===mode&&r.key===k)){const left=x(row.start),right=x(row.end);if(right<=left)continue;ctx.fillStyle=row.direction==="long"?P.green:P.red;ctx.globalAlpha=row.verified?1:.55;ctx.fillRect(left,y+8,Math.max(3,right-left),31);ctx.globalAlpha=1;}
+ }
+ const y=T+8*dy;ctx.fillStyle=P.fg;ctx.textAlign="right";ctx.fillText("Agreement / conflict",L-12,y+27);
+ for(const [field,color] of [["agreements",P.blue],["conflicts",P.amber]])for(const row of rows)for(const o of row[field]){const left=x(o.start),right=x(o.end);if(right>left){ctx.fillStyle=color;ctx.fillRect(left,y+8,Math.max(2,right-left),31);}}
+ ctx.fillStyle=P.muted;ctx.textAlign="center";ctx.fillText(month+" · "+displayZone()+" · scheduled closes when verified", (L+R)/2,H-18);
+}
+function renderMaster(){
+ const root=$("master-report");root.replaceChildren();const all=planningRows(report.results),current=monthKey(Date.parse(report.now));
+ const months=[];let cursor=current,last=all.length?monthKey(Math.max(...all.map(r=>r.end))):current;
+ while(cursor<=last&&months.length<18){months.push(cursor);const [y,m]=cursor.split("-").map(Number);cursor=new Date(Date.UTC(y,m,1)).toISOString().slice(0,7);}
+ if(!months.includes(masterMonth))masterMonth=months[0]||current;
+ const a=panel(root,report.symbol+" · Combined Trading Opportunities Calendar","Both cycle methods · four primary historical setups each · planning view only, not a combined strategy.");
+ const ctl=add(a.head,"div","chart-actions"),month=add(ctl,"select");month.setAttribute("aria-label","Planning month");for(const m of months){const o=add(month,"option","",m);o.value=m;}month.value=masterMonth;month.onchange=()=>{masterMonth=month.value;renderMaster();};
+ const sel=add(ctl,"select");sel.setAttribute("aria-label","Trade direction");for(const [v,t] of [["all","All trades"],["long","Longs"],["short","Shorts"]]){const o=add(sel,"option","",t);o.value=v;}sel.value=masterFilter;sel.onchange=()=>{masterFilter=sel.value;renderMaster();};
+ const rows=selectedMasterRows(),c=add(a.p,"canvas","lc-chart");c.width=1600;c.height=535;c.setAttribute("role","img");c.setAttribute("aria-label","Monthly trade opportunities and overlaps");masterChart=[c,rows,masterMonth];drawMaster(...masterChart);
+ legend(a.p,[["#5bd1a5","Long"],["#fb8b98","Short"],["#67aaf7","Two-method agreement"],["#eeb759","Conflict (takes priority)"]]);
+ imageActions(ctl,c,()=>({mode:"combined",title:"Combined Trading Opportunities · "+masterMonth,lines:["Four primary setups per method · "+masterFilter+" · exact overlap dates in table"],legends:[[["green","Long"],["red","Short"],["blue","Agreement"],["amber","Conflict"]]],note:"Historical statistics, not a forecast. Faded bars: unverified schedule."}),()=>report.symbol+"_opportunities_"+masterMonth+".png");
+ add(a.p,"p","lc-caption","Chronological by entry. Conflict = opposing directions at the same time; agreement = both methods share the same direction. Exact intersections are listed, including signals hidden by the direction filter. These are historical setups, not measured joint probabilities. Unverified schedule bars use astronomical crossing times.");
+ if(!rows.length)add(a.p,"p","lc-message","No eligible opportunities in this month and direction.");
+ else {const next=rows.findIndex(r=>r.status==="Upcoming");tableTools(a.head,table(a.p,masterColumns,masterRows(rows),(i,j)=>j===8&&rows[i].conflicts.length>0,i=>i===next?"lc-next":""));}
+}
 function render(){charts=[];projectionCharts=[];const sum=$("summary");sum.replaceChildren();const csv=report.source==="csv";
- const fields=[["Symbol",report.symbol],["Execution timing",report.executionTiming||"Prior eligible close"],["Probability window",report.maxHolding?("1–"+report.maxHolding+" sessions"):"Full cycle"],["Top windows",String(report.topCount??2)],["Zodiac resolution",String(report.results.find(r=>r.mode==="zodiac")?.step||"—")+"°"],["Actual price history",csv?fmt(report.start)+" → "+fmt(report.end):report.start+" → "+report.end],[csv?"Completed bars":"Daily closes / missing",csv?String(report.priceCount):report.priceCount+" / "+report.missingSessions],["Source",report.provider],["Display time zone",displayZone()],["Moon now",report.position.glyph+" "+report.position.degree.toFixed(1)+"° "+report.position.sign],["Phase now",report.position.phaseAngle.toFixed(1)+"°"]];
+ const fields=[["Symbol",report.symbol],["Execution timing",report.executionTiming||"Prior eligible close"],["Probability window",report.maxHolding?("1–"+report.maxHolding+" sessions"):"Full cycle"],["Profitability window",report.maxProfitHolding?("1–"+report.maxProfitHolding+" sessions"):"Full cycle"],["Top windows",String(report.topCount??2)],["Zodiac resolution",String(report.results.find(r=>r.mode==="zodiac")?.step||"—")+"°"],["Actual price history",csv?fmt(report.start)+" → "+fmt(report.end):report.start+" → "+report.end],[csv?"Completed bars":"Daily closes / missing",csv?String(report.priceCount):report.priceCount+" / "+report.missingSessions],["Source",report.provider],["Display time zone",displayZone()],["Moon now",report.position.glyph+" "+report.position.degree.toFixed(1)+"° "+report.position.sign],["Phase now",report.position.phaseAngle.toFixed(1)+"°"]];
  if(csv)fields.push(["Bar interval",report.interval==="daily"?"Daily":report.interval+" min"],["Source time zone",report.sourceZone],["Session",report.session==="nyse"?"NYSE regular":"Observed bars"],[report.session==="nyse"?"Missing expected bars":"Observed time gaps",report.session==="nyse"?String(report.missingSessions):String(report.gapCount)],["Future bars excluded",String(report.futureExcluded)]);
  for(const [label,value] of fields){const item=add(sum,"div","summary-item");add(item,"small","",label);add(item,"strong","",value);}add(sum,"p","lc-report-note",report.warning);
- report.results.forEach(renderCycle);renderOverview();choose(selected);$("report").hidden=false;}
+ report.results.forEach(renderCycle);renderOverview();renderMaster();choose(selected);$("report").hidden=false;}
 function choose(mode){selected=mode;for(const m of reportModes){$(m+"-report").hidden=m!==mode;$(m+"-tab").setAttribute("aria-pressed",String(m===mode));}for(const c of $("method-overview").querySelectorAll("[data-method]"))c.setAttribute("aria-pressed",String(c.getAttribute("data-method")===mode));}
-function redraw(){charts.forEach(({c,opts,small})=>draw(c,opts,small));projectionCharts.forEach(({c,p})=>drawProjection(c,p));}
+function redraw(){charts.forEach(({c,opts,small})=>draw(c,opts,small));projectionCharts.forEach(({c,p})=>drawProjection(c,p));if(masterChart)drawMaster(...masterChart);}
 function exportCSV(){
  const unit=holding(),z=displayZone(),rows=[["Symbol",report.symbol],["Provider",report.provider],["Price history",report.source==="csv"?fmt(report.start):report.start,report.source==="csv"?fmt(report.end):report.end],["Display time zone",z],["Warning",report.warning]];
  if(report.source==="csv")rows.push(["Source time zone",report.sourceZone],["Session",report.session],["Bar interval",report.interval]);
@@ -274,10 +310,11 @@ function exportCSV(){
   rows.push([],["Cycle",r.mode],["Average path angle","Mean cumulative return (%)","Samples","Normalized cycle (0–100)"],...normalizePath(r.path).map(p=>[p.angle,p.averageReturn,p.samples,p.normalized]),[],["Segment entry","Segment exit","Mean return (%)","Win rate (%)","Trades","Average "+unit],...r.intervals.map(i=>[i.angle,i.exit,i.averageReturn,i.winRate,i.samples,i.averageHolding]),[],["Setup","Entry","Exit","Span","Mean return (%)","Win rate (%)","Trades","Average "+unit]);
   keys.forEach((k,j)=>{const w=r.efficiency[k];if(w)rows.push([titles[j],w.entry,w.exit,w.span,w.averageReturn,w.winRate,w.samples,w.averageHolding]);});
   rows.push([],["Distinct windows","Rank","Selection","Entry","Exit","Win rate","Avg return","Avg sessions","Max sessions","Return/session","Avg win","Avg loss","Positive years","Years","Trades","Holdout win","Holdout return","Holdout trades"]);
-  for(const [key,list] of Object.entries(r.opportunities||{}))list.forEach((w,i)=>{rows.push([key,i+1,w.selection,w.entry,w.exit,w.winRate,w.averageReturn,w.averageSessions,w.maxSessions,w.returnPerSession,w.averageWin,w.averageLoss,w.positiveYears,w.years,w.samples,w.holdout?.winRate,w.holdout?.averageReturn,w.holdout?.samples]);for(const d of w.upcoming||[])rows.push([key+" #"+(i+1),"Upcoming",fmt(d.entryUTC),closeLabel(d.entryCloseUTC),fmt(d.exitUTC),closeLabel(d.exitCloseUTC),w.winRate,w.averageReturn]);});
-  rows.push([],["Setup","Entry crossing ("+z+")","Entry close ("+z+")","Exit crossing ("+z+")","Exit close ("+z+")","Entry crossing UTC","Entry close UTC","Exit crossing UTC","Exit close UTC","Historical win rate (%)","Average gross return (%)"]);keys.forEach((k,j)=>r.efficiency[k]?.upcoming?.forEach(p=>rows.push([titles[j],fmt(p.entryUTC),closeLabel(p.entryCloseUTC),fmt(p.exitUTC),closeLabel(p.exitCloseUTC),p.entryUTC,p.entryCloseUTC,p.exitUTC,p.exitCloseUTC,r.efficiency[k].winRate,r.efficiency[k].averageReturn])));
+  for(const [key,list] of Object.entries(r.opportunities||{}))list.forEach((w,i)=>{rows.push([key,i+1,w.selection,w.entry,w.exit,w.winRate,w.averageReturn,w.averageSessions,w.maxSessions,w.returnPerSession,w.averageWin,w.averageLoss,w.positiveYears,w.years,w.samples,w.holdout?.winRate,w.holdout?.averageReturn,w.holdout?.samples]);for(const d of occurrences(w))rows.push([key+" #"+(i+1),d.status||"Upcoming",fmt(d.entryUTC),closeLabel(d.entryCloseUTC),fmt(d.exitUTC),closeLabel(d.exitCloseUTC),w.winRate,w.averageReturn]);});
+  rows.push([],["Setup","Entry crossing ("+z+")","Entry close ("+z+")","Exit crossing ("+z+")","Exit close ("+z+")","Entry crossing UTC","Entry close UTC","Exit crossing UTC","Exit close UTC","Historical win rate (%)","Average gross return (%)"]);keys.forEach((k,j)=>r.efficiency[k]&&occurrences(r.efficiency[k]).forEach(p=>rows.push([titles[j]+" · "+(p.status||"Upcoming"),fmt(p.entryUTC),closeLabel(p.entryCloseUTC),fmt(p.exitUTC),closeLabel(p.exitCloseUTC),p.entryUTC,p.entryCloseUTC,p.exitUTC,p.exitCloseUTC,r.efficiency[k].winRate,r.efficiency[k].averageReturn])));
  }
  if(report.comparison){const r=report.comparison;rows.push([],["Two-cycle comparison"],["Holdout starts",r.holdoutStart],["Methodology",r.warning]);for(const [criterion,m] of Object.entries(r.byCriterion)){rows.push([],["Selection",criterion],["Period","Method","Gross return (%)","Win rate (%)","Average trade (%)","Closed-trade max drawdown (%)","Trades","Exposure (%)","Invalid"]);for(const [period,list] of [["Holdout",m.holdout],["Full history fitted",m.historical]])for(const a of list)rows.push([period,methodNames[a.method],a.totalReturn,a.winRate,a.averageReturn,a.maxDrawdown,a.trades,a.exposure,a.invalid]);}}
+ if(masterMonth)rows.push([],["Combined Trading Opportunities Calendar",masterMonth,masterFilter],masterColumns,...masterRows(selectedMasterRows()));
  const cell=v=>{let x=String(v??"");if(typeof v==="string"&&/^[=+@-]/.test(x))x="'"+x;return '"'+x.replace(/"/g,'""')+'"';};
  const csv=rows.map(r=>r.map(cell).join(",")).join("\r\n");download(new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"}),report.symbol.replace(/[^A-Z0-9._-]/gi,"_")+"_lunar_cycles.csv");
 }
@@ -308,14 +345,15 @@ async function preview(){
 $("csv-input").onchange=()=>{const f=$("csv-input").files[0];if(f){uploadSymbol=f.name.replace(/\.[^.]+$/,"").replace(/[^A-Z0-9@.$/^:_+=#&() -]/gi," ").trim().slice(0,64).toUpperCase()||"IMPORTED_CSV";$("symbol").value=uploadSymbol;}preview();};
 $("source-zone").onchange=()=>{if($("csv-input").files.length)preview();};
 $("max-holding").onchange=()=>$("custom-holding").hidden=$("max-holding").value!=="custom";
+$("max-profit-holding").onchange=()=>$("custom-profit-holding").hidden=$("max-profit-holding").value!=="custom";
 $("cancel-analysis").onclick=()=>analysisController?.abort();
 $("settings").addEventListener("submit",async e=>{
  e.preventDefault();if(analysisController)return;const b=$("run"),controller=new AbortController();analysisController=controller;b.disabled=true;
  $("analysis-progress").hidden=false;$("progress-meter").value=0;const start=Date.now();let stage="Starting analysis",percent=0;
  const update=()=>{$("progress-label").textContent=stage+" · "+percent+"% · "+Math.floor((Date.now()-start)/1000)+"s";};
  update();const timer=setInterval(update,1000);notice("Calculating true lunar phase and zodiac…");
- try{const data=Object.fromEntries(new FormData(e.currentTarget));if(data.maxHolding==="custom")data.maxHolding=$("holding-days").value;if(data.source==="csv"){if(!csvText)throw Error("Select and finish loading a CSV first.");data.csv=csvText;if(data.interval==="custom")data.interval=$("minutes").value;}
- const result=await request({...data,stream:true},controller.signal,m=>{stage=m.stage;percent=m.percent;$("progress-meter").value=percent;update();});report=result;render();$("progress-meter").value=100;notice(report.symbol+" report complete. "+report.priceCount+" completed "+(report.source==="csv"?"bars":"daily closes")+"; "+report.results.map(r=>r.completeCycles+" "+r.mode+" cycles").join(" · ")+".");
+ try{const data=Object.fromEntries(new FormData(e.currentTarget));if(data.maxHolding==="custom")data.maxHolding=$("holding-days").value;if(data.maxProfitHolding==="custom")data.maxProfitHolding=$("profit-holding-days").value;if(data.source==="csv"){if(!csvText)throw Error("Select and finish loading a CSV first.");data.csv=csvText;if(data.interval==="custom")data.interval=$("minutes").value;}
+ const result=await request({...data,stream:true},controller.signal,m=>{stage=m.stage;percent=m.percent;$("progress-meter").value=percent;update();});report=result;masterMonth=null;render();$("progress-meter").value=100;notice(report.symbol+" report complete. "+report.priceCount+" completed "+(report.source==="csv"?"bars":"daily closes")+"; "+report.results.map(r=>r.completeCycles+" "+r.mode+" cycles").join(" · ")+".");
  }catch(e){notice(controller.signal.aborted?"Analysis cancelled. Previous report retained.":e.message,!controller.signal.aborted);}finally{clearInterval(timer);analysisController=null;b.disabled=false;$("analysis-progress").hidden=true;}
 });
 $("phase-tab").onclick=()=>choose("phase");$("zodiac-tab").onclick=()=>choose("zodiac");$("current").onchange=()=>{if(report)render();};$("subchart-now").onchange=()=>{try{localStorage.setItem("wolftrader-lunar-subchart-now",String($("subchart-now").checked));}catch{}if(report)render();};
