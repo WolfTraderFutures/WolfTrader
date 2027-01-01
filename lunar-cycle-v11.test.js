@@ -62,3 +62,17 @@ test("full-cycle normalization removes drift, preserves raw returns, handles fla
  assert.match(display.formatInstant("2026-01-01T21:00:00Z","America/New_York"),/4:00:00 PM EST/);
  assert.match(display.formatInstant("2026-01-01T21:00:00Z","Asia/Tokyo"),/2026-01-02 6:00:00 AM/);
 });
+
+test("directional trade arrows at peaks and troughs, and wrapped Now marker",()=>{
+ for(const action of ["BUY","COVER","SELL","SHORT"]){
+  for(const y of [55,250,510]){
+   const g=display.tradeArrowGeometry(action,y,55,510);
+   const up=action==="BUY"||action==="COVER";
+   assert.equal(g.up,up);
+   assert(up?g.tip<g.base&&g.base<g.tail:g.tip>g.base&&g.base>g.tail);
+   assert(Math.min(g.tip,g.tail)>=55&&Math.max(g.tip,g.tail)<=510);
+  }
+ }
+ assert.equal(display.windowMarker(5,330,60),35);assert.equal(display.windowMarker(330,330,60),0);
+ assert.equal(display.windowMarker(120,330,60),undefined);assert.equal(display.windowMarker(undefined,330,60),undefined);
+});

@@ -1,4 +1,4 @@
-# Lunar Cycle Analysis V1.1 Beta
+# Lunar Cycle Analysis V1.1.1 Beta
 
 Independent, permission-gated module at `/lunar-cycle`. The existing Lunar Calendar is unchanged. Administrators have access by default; members need an explicit **Lunar Cycle Analysis** group permission. No migration grants it to existing groups.
 
@@ -22,3 +22,7 @@ Run `node --test lunar-cycle.test.js lunar-cycle-v11.test.js lunar-engine.test.j
 - Full NYSE regular session is optional for complete regular-hours, exchange-grid-aligned files, honoring early closes; missing expected bars invalidate affected cycles. Partial, differently aligned or extended-hours files should use Observed bars. Future exchange closes are shown only when the schedule is known. For intraday files with unknown future sessions, show exact astronomical crossing dates and explicitly mark execution closes unverified.
 - CSV is parsed on the server for the current authorized request. Source data is not persisted or sent to a market-data provider. Prices are not fabricated, and no incomplete future bars are used.
 - Price-history ranges, bar counts, observed-gaps/missing expected counts, source and interval are included in the report. CSV returns remain gross underlying close-to-close returns. Average holding is measured in bars for uploaded data, not necessarily calendar days.
+
+## V1.1.1 chart refinements
+- BUY and COVER always have upward green arrows; SELL and SHORT always have downward red arrows.
+- Optional dashed Now line on subcharts (enabled by default, preference retained); applies to full-cycle and per-segment charts. Selected-cohort charts show it only when the current angle is inside the window.
