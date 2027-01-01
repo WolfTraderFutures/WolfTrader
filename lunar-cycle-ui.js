@@ -297,7 +297,8 @@ function renderV15Extras(){
  const hold=report.reconciliation?.byCriterion?.[reconciliationCriterion]?.holdout||[];
  const baseRows=hold.map(x=>[x.method==="phase"?"True Lunar Phase":x.method==="zodiac"?"Zodiac":x.method==="composite"?"Zodiac 50/50 Composite":"Zodiac 50/50 Overlap","—","—",pct(x.totalReturn),pct(x.winRate),x.trades??"—"]);
  if(report.adjusted)baseRows.unshift(["Lunar Adjusted Phase",report.adjusted.cycleDays.toFixed(2)+" days",(report.adjusted.phaseShiftDays>=0?"+":"")+report.adjusted.phaseShiftDays.toFixed(2)+" days","—","—",report.adjusted.holdoutCycles]);
- table(comparison.p,["Approach","Period","Phase shift","Holdout return","Win rate","Observations"],baseRows);\n if(report.adjusted){
+ table(comparison.p,["Approach","Period","Phase shift","Holdout return","Win rate","Observations"],baseRows);
+ if(report.adjusted){
   const a=panel(root,"Lunar Adjusted Phase Sensitivity","Synthetic elapsed-time cycle; astronomical lunar phases remain unchanged.");
   add(a.p,"p","lc-overview-lead","Winning Lunar Adjusted Phase: "+report.adjusted.cycleDays.toFixed(2)+" days · phase shift "+(report.adjusted.phaseShiftDays>=0?"+":"")+report.adjusted.phaseShiftDays.toFixed(2)+" days");
   const grid=add(a.p,"div","lc-table");
