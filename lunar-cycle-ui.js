@@ -82,8 +82,7 @@ function draw(c,o,small){const light=printing||document.body.classList.contains(
  if(o.kind==="window"&&values.length){const points=o.series[0].values,entry=points[0],exit=points.at(-1);for(const [point,label,color,left] of [[entry,o.direction==="long"?"BUY":"SHORT",o.direction==="long"?green:red,true],[exit,o.direction==="long"?"SELL":"COVER",o.direction==="long"?red:green,false]]){const xx=x(point.a),yy=y(point.y);ctx.fillStyle=color;ctx.beginPath();ctx.arc(xx,yy,7,0,Math.PI*2);ctx.fill();const arrow=drawTradeArrow(ctx,label,xx,yy,L,R,T,B,34,20,10);ctx.font="bold 22px system-ui";ctx.textAlign=left?"left":"right";ctx.fillText(label,arrow.x+(left?14:-14),arrow.base);}}
  if(!values.length){ctx.fillStyle=muted;ctx.font="24px system-ui";ctx.textAlign="center";ctx.fillText("Insufficient historical observations",W/2,H/2);}
 }
-function table(parent,headings,rows,highlight){const wrap=add(parent,"div","lc-table"),t=add(wrap,"table"),h=add(add(t,"thead"),"tr");headings.forEach(v=>add(h,"th","",v));const body=add(t,"tbody");rows.forEach((row,i)=>{const tr=add(body,"tr");row.forEach((v,j)=>add(tr,"td",highlight?.(i,j)?"lc-highlight":"",String(v??"—")));});return {text:[headings,...rows].map(r=>r.join("\t")).join("
-"),rows:[headings,...rows]};}
+function table(parent,headings,rows,highlight){const wrap=add(parent,"div","lc-table"),t=add(wrap,"table"),h=add(add(t,"thead"),"tr");headings.forEach(v=>add(h,"th","",v));const body=add(t,"tbody");rows.forEach((row,i)=>{const tr=add(body,"tr");row.forEach((v,j)=>add(tr,"td",highlight?.(i,j)?"lc-highlight":"",String(v??"—")));});return {text:[headings,...rows].map(r=>r.join("\t")).join("\n"),rows:[headings,...rows]};}
 function tableTools(head,t){const actions=add(head,"div","chart-actions");btn(actions,"Copy table",()=>copyText(t.text));}
 function legend(p,items){const box=add(p,"div","lc-legend");items.forEach(([color,label])=>{const s=add(box,"span");const mark=add(s,"i","swatch");mark.style.background=color;s.append(document.createTextNode(label));});}
 // Calendar-time timeline: x coordinates are absolute UTC instants, not
@@ -243,8 +242,7 @@ function renderCombinedViews(){
   function update(t){chart.t=Math.max(r.chartStart,Math.min(r.chartEnd,t));slider.value=String(Math.round((chart.t-r.chartStart)/1000));drawReconciliation(c,r,m,chart.t,mode);const p=m.points.findLast(v=>v.time<=chart.t);readout.textContent=fmt(new Date(chart.t).toISOString())+" · "+reconciliationState(p?.[signalKey])+(comp?" · Composite "+num(p?.composite):" · Phase "+reconciliationState(p?.phaseSignal)+" · Zodiac "+reconciliationState(p?.zodiacSignal));}
   slider.oninput=()=>update(r.chartStart+Number(slider.value)*1000);const pointer=e=>{const rect=c.getBoundingClientRect();if(rect.width)update(r.chartStart+Math.max(0,Math.min(1,((e.clientX-rect.left)/rect.width*1600-88)/(1600-123)))*(r.chartEnd-r.chartStart));};c.addEventListener("pointermove",e=>{if(e.pointerType==="mouse"||e.buttons)pointer(e);});c.addEventListener("pointerdown",pointer);update(r.now);
   const windows=panel(root,comp?"Upcoming composite windows":"Upcoming overlap windows","Crossings and eligible trade closes. Unknown schedules show crossings only; same-close windows remain visible as no trade.");
-  const cols=["Direction","Entry crossing","Entry close","Exit crossing","Exit close","Status"],rows=list.map(w=>[reconciliationState(w.direction),fmt(w.entryUTC),closeLabel(w.entryCloseUTC),w.truncated?"Beyond horizon":fmt(w.exitUTC),closeLabel(w.exitCloseUTC),w.status]);if(rows.length){table(windows.p,cols,rows.slice(0,6));if(rows.length>6){const detail=add(windows.p,"details","lc-reconcile-details");add(detail,"summary","","All "+rows.length+" windows (including skipped windows)");tableTools(windows.head,table(detail,cols,rows));}else tableTools(windows.head,{text:[cols,...rows].map(r=>r.join("\t")).join("
-")});}else add(windows.p,"p","lc-caption","No windows in this horizon.");
+  const cols=["Direction","Entry crossing","Entry close","Exit crossing","Exit close","Status"],rows=list.map(w=>[reconciliationState(w.direction),fmt(w.entryUTC),closeLabel(w.entryCloseUTC),w.truncated?"Beyond horizon":fmt(w.exitUTC),closeLabel(w.exitCloseUTC),w.status]);if(rows.length){table(windows.p,cols,rows.slice(0,6));if(rows.length>6){const detail=add(windows.p,"details","lc-reconcile-details");add(detail,"summary","","All "+rows.length+" windows (including skipped windows)");tableTools(windows.head,table(detail,cols,rows));}else tableTools(windows.head,{text:[cols,...rows].map(r=>r.join("\t")).join("\n")});}else add(windows.p,"p","lc-caption","No windows in this horizon.");
   const performance=panel(root,"Historical performance","Same common holdout as the four-method comparison. Full history is fitted in-sample.");
   tableTools(performance.head,table(performance.p,["Period","Gross return","Win rate","Avg. trade","Trades","Closed-trade drawdown","Exposure"],[[ "Holdout",h],["Full-history fitted",fit]].map(([label,v])=>[label,pct(v?.totalReturn),pct(v?.winRate),pct(v?.averageReturn),v?.trades??"—",pct(v?.maxDrawdown),pct(v?.exposure)])));
  }
@@ -299,8 +297,8 @@ function renderV15Extras(){
  const comparison=panel(root,"Which Approach Performed Better?","Ranked standalone, composite, and overlap configurations on the common holdout.");
  const matrixRows=[];
  const methodNames={phase:"True Lunar Phase",zodiac:"Zodiac",composite:"Zodiac 50/50 Composite",overlap:"Zodiac 50/50 Overlap"};
- for(const x of hold){matrixRows.push([methodNames[x.method]||x.method,"—","—",pct(x.totalReturn),pct(x.winRate),x.trades??"—",pct(x.maxDrawdown)]);}
- if(report.adjusted){for(const x of (report.adjusted.sensitivity||[]).slice().sort((a,b)=>(b.holdoutScore??-Infinity)-(a.holdoutScore??-Infinity)).slice(0,10))matrixRows.push(["Lunar Adjusted Phase",x.length.toFixed(2)+" days",(x.phaseShiftDays>=0?"+":"")+x.phaseShiftDays.toFixed(2)+" days",pct(x.holdoutScore), "—",x.holdoutCycles,"—"]);}
+ for(const x of hold)matrixRows.push([methodNames[x.method]||x.method,"—","—",pct(x.totalReturn),pct(x.winRate),x.trades??"—",pct(x.maxDrawdown)]);
+ if(report.adjusted)for(const x of (report.adjusted.sensitivity||[]).slice().sort((a,b)=>(b.holdoutScore??-Infinity)-(a.holdoutScore??-Infinity)).slice(0,10))matrixRows.push(["Lunar Adjusted Phase",x.length.toFixed(2)+" days",(x.phaseShiftDays>=0?"+":"")+x.phaseShiftDays.toFixed(2)+" days",pct(x.holdoutScore),"—",x.holdoutCycles,"—"]);
  const matrix=add(comparison.p,"div","lc-table");table(matrix,["Configuration","Period","Phase shift","Holdout result","Win rate","Trades/cycles","Drawdown"],matrixRows);
 
  const hold=report.reconciliation?.byCriterion?.[reconciliationCriterion]?.holdout||[];
@@ -347,8 +345,7 @@ function exportCSV(){
  }
  if(report.reconciliation){const r=report.reconciliation;rows.push([],["Lunar Cycle Reconciliation"],["Holdout starts",r.holdoutStart],["Methodology",r.warning]);for(const [criterion,m] of Object.entries(r.byCriterion)){rows.push([],["Selection",criterion],["Period","Method","Gross return (%)","Win rate (%)","Average trade (%)","Closed-trade max drawdown (%)","Trades","Exposure (%)","Invalid"]);for(const [period,list] of [["Holdout",m.holdout],["Full history fitted",m.historical]])for(const a of list)rows.push([period,reconciliationNames[a.method],a.totalReturn,a.winRate,a.averageReturn,a.maxDrawdown,a.trades,a.exposure,a.invalid]);rows.push(["Shared or composite","Direction","Entry crossing (UTC)","Entry close (UTC)","Exit crossing (UTC)","Exit close (UTC)","Status"]);for(const [name,list] of [["Overlap",m.upcoming],["Composite",m.compositeWindows]])for(const w of list)rows.push([name,w.direction,w.entryUTC,w.entryCloseUTC,w.exitUTC,w.exitCloseUTC,w.status]);}}
  const cell=v=>{let x=String(v??"");if(typeof v==="string"&&/^[=+@-]/.test(x))x="'"+x;return '"'+x.replace(/"/g,'""')+'"';};
- const csv=rows.map(r=>r.map(cell).join(",")).join("\r
-");download(new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"}),report.symbol.replace(/[^A-Z0-9._-]/gi,"_")+"_lunar_cycles.csv");
+ const csv=rows.map(r=>r.map(cell).join(",")).join("\r\n");download(new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"}),report.symbol.replace(/[^A-Z0-9._-]/gi,"_")+"_lunar_cycles.csv");
 }
 function setZones(){
  let zones=[];try{zones=Intl.supportedValuesOf("timeZone");}catch{}
@@ -363,9 +360,7 @@ $("source").onchange=()=>{const isCSV=$("source").value==="csv";if(sourceMode===
 $("interval").onchange=()=>$("custom-interval").hidden=$("interval").value!=="custom";
 async function request(data){const response=await fetch("/api/lunar-cycle",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});const result=await response.json();if(!response.ok)throw Error(result.error||"Report unavailable.");return result;}
 async function preview(){
- const version=++fileVersion,f=$("csv-input").files[0];csvText=null;if(!f)return;try{if(f.size>24*1024*1024)throw Error("CSV file exceeds 24 MB.");const raw=await f.text();if(version!==fileVersion)return;csvText=raw;const lines=raw.split(/\r?
-/).filter(x=>x.trim());const sample=lines.slice(0,5001).join("
-");
+ const version=++fileVersion,f=$("csv-input").files[0];csvText=null;if(!f)return;try{if(f.size>24*1024*1024)throw Error("CSV file exceeds 24 MB.");const raw=await f.text();if(version!==fileVersion)return;csvText=raw;const lines=raw.split(/\r?\n/).filter(x=>x.trim());const sample=lines.slice(0,5001).join("\n");
  const result=await request({action:"inspect",csv:sample,sourceZone:$("source-zone").value});if(version!==fileVersion)return;const sel=$("interval"),v=result.interval;if([...sel.options].some(o=>o.value===v))sel.value=v;else{sel.value="custom";$("minutes").value=v;}sel.onchange();$("csv-info").textContent=f.name+" · "+(lines.length-1).toLocaleString()+" rows · detected "+(v==="daily"?"daily bars":v+" minute bars")+". Confirm the interval, source time zone and session.";
  }catch(e){if(version!==fileVersion)return;$("csv-info").textContent="Preview: "+e.message+" Confirm or correct the import settings before running.";notice(e.message,true);}
 }
