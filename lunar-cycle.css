@@ -18,3 +18,5 @@
 .lc-progress span{font-variant-numeric:tabular-nums;font-size:.9rem}
 
 .lc-setup-detail{width:100%;min-width:0;margin:24px 0}.lc-setup-detail .lc-heading small{font-size:13px}.lc-setup-detail .lc-timeline{margin-bottom:0}.lc-setup-detail .lc-table{margin:14px 0}@media print{.lc-setup-detail{break-inside:auto}.lc-setup-detail .lc-chart{break-inside:avoid}}
+
+.lc-table tr.lc-next td{background:#ffe071!important;color:#231b00!important;font-weight:700}.lc-table tr.lc-next:hover td{background:#ffec9d!important}#master-report{margin-top:22px}
