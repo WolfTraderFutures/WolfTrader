@@ -294,7 +294,6 @@ function renderReconciliation(){
 function renderV15Extras(){
  const root=$("method-overview");
  const hold=report.reconciliation?.byCriterion?.[reconciliationCriterion]?.holdout||[];
- const hold=report.reconciliation?.byCriterion?.[reconciliationCriterion]?.holdout||[];
  const comparison=panel(root,"Which Approach Performed Better?","Ranked standalone, composite, and overlap configurations on the common holdout.");
  const matrixRows=[];
  const methodNames={phase:"True Lunar Phase",zodiac:"Zodiac",composite:"Zodiac 50/50 Composite",overlap:"Zodiac 50/50 Overlap"};
