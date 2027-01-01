@@ -293,7 +293,13 @@ function renderReconciliation(){
 
 function renderV15Extras(){
  const root=$("method-overview");
- const comparison=panel(root,"Which Approach Performed Better?","True Lunar Phase, Lunar Adjusted Phase, and the zodiac/composite results on the common holdout.");
+ const comparison=panel(root,"Which Approach Performed Better?","Ranked standalone, composite, and overlap configurations on the common holdout.");
+ const matrixRows=[];
+ const methodNames={phase:"True Lunar Phase",zodiac:"Zodiac",composite:"Zodiac 50/50 Composite",overlap:"Zodiac 50/50 Overlap"};
+ for(const x of hold){matrixRows.push([methodNames[x.method]||x.method,"—","—",pct(x.totalReturn),pct(x.winRate),x.trades??"—",pct(x.maxDrawdown)]);}
+ if(report.adjusted){for(const x of (report.adjusted.sensitivity||[]).slice().sort((a,b)=>(b.holdoutScore??-Infinity)-(a.holdoutScore??-Infinity)).slice(0,10))matrixRows.push(["Lunar Adjusted Phase",x.length.toFixed(2)+" days",(x.phaseShiftDays>=0?"+":"")+x.phaseShiftDays.toFixed(2)+" days",pct(x.holdoutScore), "—",x.holdoutCycles,"—"]);}
+ const matrix=add(comparison.p,"div","lc-table");table(matrix,["Configuration","Period","Phase shift","Holdout result","Win rate","Trades/cycles","Drawdown"],matrixRows);
+
  const hold=report.reconciliation?.byCriterion?.[reconciliationCriterion]?.holdout||[];
  const baseRows=hold.map(x=>[x.method==="phase"?"True Lunar Phase":x.method==="zodiac"?"Zodiac":x.method==="composite"?"Zodiac 50/50 Composite":"Zodiac 50/50 Overlap","—","—",pct(x.totalReturn),pct(x.winRate),x.trades??"—"]);
  if(report.adjusted)baseRows.unshift(["Lunar Adjusted Phase",report.adjusted.cycleDays.toFixed(2)+" days",(report.adjusted.phaseShiftDays>=0?"+":"")+report.adjusted.phaseShiftDays.toFixed(2)+" days","—","—",report.adjusted.holdoutCycles]);
