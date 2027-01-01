@@ -63,8 +63,12 @@ async function report(input,{now=new Date(),getCandles=market.candles}={}){
   if(bars.length<2)throw Error("No usable completed daily prices returned.");
   const ss=positions(bars[0].date,bars.at(-1).date),results=[];
   for(const mode of ["phase","zodiac"]){
-   const r=study(bars,mode,step,minSamples,{sessions:ss,maximumSpan}),wins=Object.values(r.efficiency).filter(Boolean),angles=[...new Set(wins.flatMap(w=>[w.entry,w.exit]))];
-   if(angles.length){const prep=futureEvents(mode,angles,now,count);for(const w of wins)w.upcoming=project(w,mode,now,count,prep);}
+   const r=study(bars,mode,step,minSamples,{sessions:ss,maximumSpan}),wins=Object.values(r.efficiency).filter(Boolean),angles=Array.from({length:360/r.step},(_,i)=>i*r.step);
+   if(wins.length){
+    const prep=futureEvents(mode,angles,now,count);
+    for(const w of wins)w.upcoming=project(w,mode,now,count,prep);
+    r.futureBoundaries=[...prep.events].flatMap(([angle,times])=>times.map(time=>({angle,time}))).sort((a,b)=>a.time-b.time);
+   }
    results.push(r);
   }
   const last=ss.at(-1);
@@ -77,7 +81,7 @@ function uploadReport(input,{symbol,years,step,minSamples,maximumSpan,count,now}
   const resolution=mode==="phase"?step:30,mapped=csv.mapCycles(data.timeline,mode,resolution);
   const r=study(null,mode,resolution,minSamples,{mapped,maximumSpan});
   const wins=Object.values(r.efficiency).filter(Boolean);
-  if(wins.length){const list=csv.events(+now,+now+400*day,mode,resolution);for(const w of wins)w.upcoming=csv.upcoming(w,mode,resolution,now,count,data,list);}
+  if(wins.length){const list=csv.events(+now,+now+400*day,mode,resolution);for(const w of wins)w.upcoming=csv.upcoming(w,mode,resolution,now,count,data,list);r.futureBoundaries=list.map(({angle,time})=>({angle,time}));}
   results.push(r);
  }
  const warning="Historical optimizations can overfit. Gross close-to-close returns exclude fees, borrow, slippage and dividends. CSV prices are supplied by the user; corporate-action adjustments are unknown. "+(data.session==="observed"?"Observed bars only: scheduled closures and missing prices cannot be independently distinguished. Gaps above seven days invalidate affected cycles; future trade closes are not projected without a known session schedule.":"The NYSE regular-session grid is used; missing expected bars invalidate affected observations.")+" Explicit CSV UTC offsets override the selected source time zone.";

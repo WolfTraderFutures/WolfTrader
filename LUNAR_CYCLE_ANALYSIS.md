@@ -1,4 +1,4 @@
-# Lunar Cycle Analysis V1.1.1 Beta
+# Lunar Cycle Analysis V1.2 Beta
 
 Independent, permission-gated module at `/lunar-cycle`. The existing Lunar Calendar is unchanged. Administrators have access by default; members need an explicit **Lunar Cycle Analysis** group permission. No migration grants it to existing groups.
 
@@ -26,3 +26,9 @@ Run `node --test lunar-cycle.test.js lunar-cycle-v11.test.js lunar-engine.test.j
 ## V1.1.1 chart refinements
 - BUY and COVER always have upward green arrows; SELL and SHORT always have downward red arrows.
 - Optional dashed Now line on subcharts (enabled by default, preference retained); applies to full-cycle and per-segment charts. Selected-cohort charts show it only when the current angle is inside the window.
+
+## V1.2 repeating future-cycle timelines
+- Each upcoming-setup table has its own date/time-axis historical repeating-profile graph. It spans from the first listed entry through the cycle after the last listed entry (or available calendar coverage). The number of displayed eligible occurrences follows the requested count. Unlisted/ineligible cycles are not compressed out.
+- All angular boundaries use actual UTC astronomical crossing times, respecting variation in cycle length. The draggable/hover cursor, native range, and event jump selector show full date and time in the selected display zone. Between exact boundaries the profile and angle are linearly interpolated for display only.
+- Green/red action arrows mark astronomical crossings, and diamonds mark eligible scheduled trade closes if available. Uploaded intraday files keep their configured bar interval; no daily fallback is assumed. Observed-only session files cannot project future execution closes.
+- Values repeat the historical underlying path, not a future price/return forecast or compounded strategy path. Raw historical returns reset at the cycle boundary; normalized curves are continuous.

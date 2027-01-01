@@ -76,3 +76,29 @@ test("directional trade arrows at peaks and troughs, and wrapped Now marker",()=
  assert.equal(display.windowMarker(5,330,60),35);assert.equal(display.windowMarker(330,330,60),0);
  assert.equal(display.windowMarker(120,330,60),undefined);assert.equal(display.windowMarker(undefined,330,60),undefined);
 });
+
+test("future timelines preserve exact intraday crossing and scheduled bar closes, for both lunar modes",()=>{
+ for(const [mode,step] of [["phase",15],["zodiac",30]]){
+  const end=+now+400*86400000,events=csv.events(+now,end,mode,step);
+  const path=Array.from({length:360/step+1},(_,i)=>({angle:i*step,averageReturn:i*.1+Math.sin(i/2)}));
+  const win={entry:0,exit:90,direction:"long"};
+  const actual=csv.upcoming(win,mode,step,now,6,{session:"nyse",minutes:15,daily:false},events);
+  const grid=csv.barSchedule(+now,Math.min(end,Date.parse(exchange.coverage.end+"T00:00:00Z")-86400000),15,false).map(time=>({time}));
+  assert.equal(actual.length,6);
+  const p=display.buildProjection(path,events,actual,win.entry,win.direction,true);
+  assert.equal(p.count,6);assert.equal(p.markers.length,12);assert.equal(p.complete,true);assert.equal(p.segments.length,6);
+  for(const [i,m] of p.markers.entries()){
+   const row=actual[Math.floor(i/2)],crossing=ms(i%2?row.exitUTC:row.entryUTC),close=ms(i%2?row.exitCloseUTC:row.entryCloseUTC);
+   assert.equal(m.time,crossing);assert.equal(m.close,close);
+   assert.equal(close,grid[csv.lowerBound(grid,crossing)].time);
+   assert.equal(display.projectionAt(p,m.time).angle,i%2?90:0);
+  }
+  assert(p.markers.some(m=>lunar.local(m.close).time!=="16:00"));
+  const observed=csv.upcoming(win,mode,step,now,12,{session:"observed",minutes:15,daily:false},events);
+  const raw=display.buildProjection(path,events,observed,win.entry,"short",false);
+  assert.equal(raw.count,12);assert(raw.markers.every(m=>m.close===null));assert.equal(raw.markers[0].action,"SHORT");assert.equal(raw.markers[1].action,"COVER");
+  assert(raw.segments.every(s=>s[0].angle===0&&s.at(-1).angle===360));
+  const mid=(raw.points[0].time+raw.points[1].time)/2;
+  assert(Math.abs(display.projectionAt(raw,mid).angle-step/2)<1e-9);
+ }
+});

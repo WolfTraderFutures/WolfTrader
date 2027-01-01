@@ -32,7 +32,46 @@
   const offset=((position-entry)%360+360)%360;
   return offset<=span?offset:undefined;
  }
- const api={normalizePath,windowRanges,formatInstant,tradeArrowGeometry,windowMarker};
+ // Repeat the historical shape on actual astronomical instants. Keep the
+ // raw path's 360→0 reset as a break, not a fictitious price jump.
+ function buildProjection(path,boundaries,occurrences,entry,direction,normalized=false){
+  if(!path?.length||!boundaries?.length||!occurrences?.length)return null;
+  const raw=normalized?normalizePath(path):path;
+  const vals=new Map(raw.map(p=>[p.angle,normalized?p.normalized:p.averageReturn]));
+  const first=Date.parse(occurrences[0].entryUTC),last=Date.parse(occurrences.at(-1).entryUTC),lastExit=Date.parse(occurrences.at(-1).exitUTC);
+  if(!Number.isFinite(first)||!Number.isFinite(lastExit)||first>=lastExit)return null;
+  const after=boundaries.find(b=>b.angle===entry&&b.time>last);
+  const end=after?.time??lastExit;
+  const start=first,markers=[],segments=[];let section=[],points=[];
+  function addPoint(b,angle){const v=vals.get(angle),point={time:b.time,angle,value:Number.isFinite(v)?v:null};section.push(point);points.push(point);}
+  for(const b of boundaries){
+   if(b.time<start||b.time>end)continue;
+   if(b.angle===0&&section.length){addPoint(b,360);segments.push(section);section=[];}
+   if(b.time!==end||b.angle!==0||!segments.length)addPoint(b,b.angle);
+  }
+  if(section.length)segments.push(section);
+  if(!points.length)return null;
+  const entryAction=direction==="long"?"BUY":"SHORT",exitAction=direction==="long"?"SELL":"COVER";
+  occurrences.forEach((o,i)=>{
+   markers.push({time:Date.parse(o.entryUTC),close:o.entryCloseUTC?Date.parse(o.entryCloseUTC):null,action:entryAction,index:i+1,angle:entry});
+   markers.push({time:Date.parse(o.exitUTC),close:o.exitCloseUTC?Date.parse(o.exitCloseUTC):null,action:exitAction,index:i+1,angle:null});
+  });
+  const dateEnd=Math.max(end,...markers.map(m=>Number.isFinite(m.close)?m.close:m.time));
+  return {start,end:dateEnd,shapeEnd:end,complete:!!after,markers,segments,points,normalized,count:occurrences.length};
+ }
+ function projectionAt(projection,t){
+  const points=projection?.points||[];
+  if(!points.length||t<points[0].time||t>points.at(-1).time)return null;
+  let lo=0,hi=points.length;
+  while(lo<hi){const m=(lo+hi)>>1;if(points[m].time<=t)lo=m+1;else hi=m;}
+  const a=points[Math.max(0,lo-1)],b=points[lo];
+  if(!b||a.time===t)return {angle:a.angle===360?0:a.angle,value:a.value};
+  const f=(t-a.time)/(b.time-a.time),end=b.angle===0&&a.angle>0?360:b.angle;
+  const angle=(a.angle+(end-a.angle)*f)%360;
+  const value=Number.isFinite(a.value)&&Number.isFinite(b.value)?a.value+(b.value-a.value)*f:null;
+  return {angle,value};
+ }
+ const api={normalizePath,windowRanges,formatInstant,tradeArrowGeometry,windowMarker,buildProjection,projectionAt};
  if(typeof module!=="undefined"&&module.exports)module.exports=api;
  else root.LunarCycleDisplay=api;
 })(typeof globalThis!=="undefined"?globalThis:this);
