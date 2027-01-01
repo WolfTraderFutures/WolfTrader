@@ -3,7 +3,7 @@ const lunar=require("./lunar-engine.js");
 const norm=x=>((x%360)+360)%360, mean=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
 function study(bars,mode="phase",step=15,minSamples=10,{sessions,maximumSpan=359,mapped,skipValidation=false}={}){
  if(!["phase","zodiac"].includes(mode))throw Error("Invalid cycle.");
- if(mode==="zodiac")step=30;
+ 
  if(![5,10,15,30,45,90].includes(step)||!Number.isInteger(minSamples)||minSamples<10||minSamples>100)throw Error("Invalid research settings.");
  const n=360/step;let cycles,missing;
  if(mapped){({cycles,missing}=mapped);}else{
