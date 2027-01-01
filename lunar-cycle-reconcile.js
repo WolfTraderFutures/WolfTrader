@@ -123,5 +123,19 @@ function reconcile(timeline,models,{now,count,step,minSamples,maximumSpan,sessio
  }
  return {start:iso(start),end:iso(end),holdoutStart:iso(cut),holdoutBars:holdout.length,chartStart,chartEnd,now:+now,criterion:"probability",byCriterion,warning:"Historical gross returns before costs and slippage; one unlevered position at a time; long/short overlap within either cycle is neutral. Equally weighted detrended shapes are not prices. Holdout uses models fitted only to the first 80% of the same chronological bar grid. Closed-trade drawdown. No guaranteed predictive edge."};
 }
-module.exports={signal,agreement,series,windows,simulate,scheduledWindows,reconcile};
+function compareCycles(timeline,models,{step,minSamples,maximumSpan,boundaries,maxHolding=Infinity,timing="prior"}){
+ if(timeline.length<3)return null;
+ const split=Math.floor(timeline.length*.8),history=timeline.slice(0,split),holdout=timeline.slice(split),trained=trainModels(history,step,minSamples,maximumSpan,boundaries,maxHolding,timing);
+ const direct=(bars,ms,criterion)=>["phase","zodiac"].map((mode,i)=>{
+  const model=ms[i],events=boundaries[i],sampler=makeSampler(events,model),start=bars[0].time,end=bars.at(-1).time;
+  const knots=[start,...events.filter(e=>e.time>start&&e.time<end).map(e=>e.time),end];
+  const points=knots.map(time=>{const a=sampler(time);return {time,[mode+"Signal"]:a?signal(a.angle,model,criterion):null};});
+  const available=!!model?.efficiency?.[criterion+"Long"]&&!!model?.efficiency?.[criterion+"Short"];
+  return {method:mode,...(simulate(bars,points,mode,available,timing)??{trades:null,totalReturn:null,winRate:null,averageReturn:null,maxDrawdown:null,exposure:null,invalid:null})};
+ });
+ const byCriterion={};
+ for(const criterion of ["probability","profitable"])byCriterion[criterion]={historical:direct(timeline,models,criterion),holdout:direct(holdout,trained,criterion)};
+ return {holdoutStart:iso(holdout[0].time),end:iso(timeline.at(-1).time),byCriterion,warning:"Gross compounded returns before costs; identical selection criteria and chronological holdout. Closed-trade drawdown."};
+}
+module.exports={signal,agreement,series,windows,simulate,scheduledWindows,reconcile,compareCycles};
 
