@@ -71,7 +71,7 @@ async function report(input,{now=new Date(),getCandles=market.candles}={}){
    }
    results.push(r);
   }
-  const last=ss.at(-1),prices=new Map(bars.map(b=>[b.date,b.close])),timeline=ss.map(s=>({time:Date.parse(s.close),close:prices.get(s.date)}));
+  const last=ss.at(-1),prices=new Map(bars.map(b=>[b.date,b.close])),timeline=ss.map(s=>({time:Date.parse(s.close),close:prices.get(s.date)}));\n  const adjustedSessions=ss.map(s=>({...s,close:pricesForAdjusted.get(s.date)}));\n  const adjustedReport=adjusted.scanAdjusted(null,adjustedSessions,{step,minSamples,maximumSpan,criterion:input.criterion||"probability"});
   const reconciliation=reconcile(timeline,results,{now,count,step,minSamples,maximumSpan,session:"nyse",minutes:1440,daily:true});
   return {symbol,years,source:"provider",executionTiming:"prior eligible close",criterion:input.criterion||"probability",adjusted:adjustedReport,holdingUnit:"sessions",provider:raw.provider||"Historical provider",start:bars[0].date,end:bars.at(-1).date,priceCount:bars.length,missingSessions:ss.length-bars.length,requestedStart:start,minSamples,maximumSpan,count,now:now.toISOString(),position:lunar.position(now),lastClose:last,results,reconciliation,warning:"Historical in-sample optimizations are not forecasts. Gross close-to-close price returns exclude fees, borrow costs, slippage and dividends; provider corporate-action adjustments may vary. Holdout results are separately labeled."};
  }finally{active--;}
