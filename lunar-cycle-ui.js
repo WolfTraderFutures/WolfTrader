@@ -13,7 +13,7 @@ function download(blob,name){const url=URL.createObjectURL(blob),a=el("a");a.hre
 function notice(msg,error=false){$("status").textContent=msg;$("status").classList.toggle("lc-error",error);}
 async function copyText(text){try{await navigator.clipboard.writeText(text);notice("Copied to clipboard.");}catch{notice("Clipboard unavailable in this browser. Use Download CSV instead.",true);}}
 function panel(parent,title,subtitle){const p=add(parent,"section","panel"),head=add(p,"div","lc-heading"),labels=add(head,"div");add(labels,"h2","",title);if(subtitle)add(labels,"small","",subtitle);return {p,head};}
-function cycleName(mode){return mode==="phase"?"Lunar phase":mode==="zodiac"?"Lunar zodiac":mode==="composite"?"50/50 composite":mode==="overlap"?"Overlap (both agree)":"Phase + zodiac reconciliation";}
+function cycleName(mode){return mode==="phase"?"True Lunar Phase":mode==="zodiac"?"Lunar zodiac":mode==="composite"?"50/50 composite":mode==="overlap"?"Overlap (both agree)":"Phase + zodiac reconciliation";}
 function criterionName(){return reconciliationCriterion==="probability"?"Highest probability":"Most profitable";}
 function reportHistory(){return (report.source==="csv"?fmt(report.start):report.start)+" → "+(report.source==="csv"?fmt(report.end):report.end);}
 function reportInterval(){return report.source==="csv"?(report.interval==="daily"?"Daily":report.interval+"-minute")+" bars · "+(report.session==="nyse"?"NYSE regular":"Observed sessions"):"Daily bars · NYSE regular";}
@@ -295,7 +295,10 @@ function renderV15Extras(){
  const root=$("method-overview");
  if(report.adjusted){
   const a=panel(root,"Lunar Adjusted Sensitivity","Synthetic elapsed-time cycle; astronomical lunar phases remain unchanged.");
-  add(a.p,"p","lc-overview-lead","Winning length: "+report.adjusted.cycleDays.toFixed(2)+" days · scanned 21 candidates from 28.53 to 30.53 days");
+  add(a.p,"p","lc-overview-lead","Winning Lunar Adjusted Phase: "+report.adjusted.cycleDays.toFixed(2)+" days · phase shift "+(report.adjusted.phaseShiftDays>=0?"+":"")+report.adjusted.phaseShiftDays.toFixed(2)+" days");
+  const grid=add(a.p,"div","lc-table");
+  const rows=(report.adjusted.sensitivity||[]).slice().sort((x,y)=>(y.holdoutScore??-Infinity)-(x.holdoutScore??-Infinity)).map(x=>["Lunar Adjusted Phase",x.length.toFixed(2)+" days",(x.phaseShiftDays>=0?"+":"")+x.phaseShiftDays.toFixed(2)+" days",num(x.trainingScore),num(x.holdoutScore),x.trainingCycles,x.holdoutCycles]);
+  table(grid,["Model","Period","Phase shift","Train score","Holdout score","Train cycles","Holdout cycles"],rows.slice(0,20));
   add(a.p,"p","lc-caption","Fixed epoch: "+fmt(report.adjusted.epoch)+" · selected in-sample by "+(report.adjusted.criterion==="profitability"?"profitability":"probability")+" · training cycles: "+report.adjusted.trainingCycles+" · holdout cycles: "+report.adjusted.holdoutCycles);
   add(a.p,"p","lc-caption",report.adjusted.stableNearby?"The winner is supported by nearby candidate lengths.":"The winner is sensitive to nearby lengths; treat it as exploratory.");
  }
@@ -303,6 +306,7 @@ function renderV15Extras(){
  const phase=report.results.find(r=>r.mode==="phase"),zodiac=report.results.find(r=>r.mode==="zodiac");
  if(phase){
   const a=panel(phaseRoot,"Lunar Phase Takeaways","Historical curve observations only; not forecasts or raw-return guarantees.");
+  add(a.p,"p","lc-note","Traditional lunar behavior: 🌑 New Moon · 🌒 Waxing Crescent · 🌓 First Quarter · 🌔 Waxing Gibbous · 🌕 Full Moon · 🌖 Waning Gibbous · 🌗 Third Quarter · 🌘 Waning Crescent. Read the historical curve and statistics below to see whether the market leads, follows, or reverses after each phase.");
   add(a.p,"p","lc-note","🌑 New Moon · 🌒 Waxing Crescent · 🌓 First Quarter · 🌔 Waxing Gibbous · 🌕 Full Moon · 🌖 Waning Gibbous · 🌗 Third Quarter · 🌘 Waning Crescent");
   if(phase.trough&&phase.peak)add(a.p,"p","lc-note","The historical path reaches its lowest point near "+phase.trough.angle+"° and highest point near "+phase.peak.angle+"°. It is a normalized/detrended curve observation; verify probability and return statistics in the efficiency tables.");
  }
@@ -316,7 +320,7 @@ function render(){charts=[];projectionCharts=[];const sum=$("summary");sum.repla
  const fields=[["Symbol",report.symbol],["Execution timing",report.executionTiming||"Prior eligible close"],["Zodiac resolution",String(report.results.find(r=>r.mode==="zodiac")?.step||"—")+"°"],["Actual price history",csv?fmt(report.start)+" → "+fmt(report.end):report.start+" → "+report.end],[csv?"Completed bars":"Daily closes / missing",csv?String(report.priceCount):report.priceCount+" / "+report.missingSessions],["Source",report.provider],["Display time zone",displayZone()],["Moon now",report.position.glyph+" "+report.position.degree.toFixed(1)+"° "+report.position.sign],["Phase now",report.position.phaseAngle.toFixed(1)+"°"]];
  if(csv)fields.push(["Bar interval",report.interval==="daily"?"Daily":report.interval+" min"],["Source time zone",report.sourceZone],["Session",report.session==="nyse"?"NYSE regular":"Observed bars"],[report.session==="nyse"?"Missing expected bars":"Observed time gaps",report.session==="nyse"?String(report.missingSessions):String(report.gapCount)],["Future bars excluded",String(report.futureExcluded)]);
  for(const [label,value] of fields){const item=add(sum,"div","summary-item");add(item,"small","",label);add(item,"strong","",value);}add(sum,"p","lc-report-note",report.warning);
- report.results.forEach(renderCycle);renderV15Extras();renderOverview();renderCombinedViews();renderReconciliation();choose(selected);$("report").hidden=false;}
+ report.results.forEach(renderCycle);renderOverview();renderV15Extras();renderCombinedViews();renderReconciliation();choose(selected);$("report").hidden=false;}
 function choose(mode){selected=mode;for(const m of reportModes){$(m+"-report").hidden=m!==mode;$(m+"-tab").setAttribute("aria-pressed",String(m===mode));}for(const c of $("method-overview").querySelectorAll("[data-method]"))c.setAttribute("aria-pressed",String(c.getAttribute("data-method")===mode));}
 function redraw(){charts.forEach(({c,opts,small})=>draw(c,opts,small));projectionCharts.forEach(({c,p})=>drawProjection(c,p));reconciliationCharts.forEach(({c,r,m,t,focus})=>drawReconciliation(c,r,m,t,focus));}
 function exportCSV(){
