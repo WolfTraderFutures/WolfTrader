@@ -1,6 +1,6 @@
 "use strict";
 const $=id=>document.getElementById(id),signs=["♈ Aries","♉ Taurus","♊ Gemini","♋ Cancer","♌ Leo","♍ Virgo","♎ Libra","♏ Scorpio","♐ Sagittarius","♑ Capricorn","♒ Aquarius","♓ Pisces"],phases=["New Moon","First Quarter","Full Moon","Third Quarter"],keys=["profitableLong","profitableShort","probabilityLong","probabilityShort"],titles=["Most profitable long","Most profitable short","Highest probability long","Highest probability short"];
-let report=null,selected="phase",charts=[],projectionCharts=[],masterChart=null,masterMonth=null,masterFilter="all",comparisonCriterion="probability",printing=false,csvText=null,fileVersion=0,providerSymbol="MU",uploadSymbol="IMPORTED_CSV",sourceMode="provider",analysisController=null;
+let report=null,selected="phase",charts=[],projectionCharts=[],masterChart=null,masterMonth=null,masterCursor=null,masterFilter="all",comparisonCriterion="probability",printing=false,csvText=null,fileVersion=0,providerSymbol="MU",uploadSymbol="IMPORTED_CSV",sourceMode="provider",analysisController=null;
 const {normalizePath,windowRanges,formatInstant,tradeArrowGeometry,windowMarker,compactTimelineStamp,buildProjection,projectionAt,planningRows}=LunarCycleDisplay;
 const EASTERN="America/New_York",displayZone=()=>$("display-zone").value||EASTERN,normalized=()=>$("cycle-display").value==="normalized";
 const phaseGlyphs=["🌑","🌒","🌓","🌔","🌕","🌖","🌗","🌘"];
@@ -22,7 +22,8 @@ function setupText(mode,w){return lab(mode,w.entry)+" → "+lab(mode,w.exit)+" �
 const occurrenceColumns=["Status","Entry crossing","Entry trade close","Exit crossing","Exit trade close","Historical win rate","Avg. gross return","Trading sessions"];
 function occurrences(w){return [...(w.recent||[]),...(w.upcoming||[])];}
 function occurrenceRows(w){return occurrences(w).map(v=>[v.status||"Upcoming",fmt(v.entryUTC),closeLabel(v.entryCloseUTC),fmt(v.exitUTC),closeLabel(v.exitCloseUTC),pct(w.winRate),pct(w.averageReturn),v.sessions??"—"]);}
-function occurrenceTable(p,w){const next=occurrences(w).findIndex(v=>v.status==="Upcoming");return table(p,occurrenceColumns,occurrenceRows(w),null,i=>i===next?"lc-next":"");}
+function nextRowClass(direction){return direction==="long"?"lc-next-long":"lc-next-short";}
+function occurrenceTable(p,w){const next=occurrences(w).findIndex(v=>v.status==="Upcoming"),rows=occurrenceRows(w);if(next>=0)rows[next][0]="Upcoming · Next trade";return table(p,occurrenceColumns,rows,null,i=>i===next?nextRowClass(w.direction):"");}
 function setupHeading(title,w){return title+" · Win rate "+pct(w.winRate)+" · Avg. return "+pct(w.averageReturn);}
 function exportPalette(){const light=printing||document.body.classList.contains("light");return {bg:light?"#ffffff":"#111d2e",fg:light?"#28384d":"#e6ebf4",muted:light?"#526174":"#b3c1d4",grid:light?"#dbe3ec":"#314259",blue:light?"#2269bd":"#67aaf7",gold:light?"#a36b00":"#f0bf5f",green:light?"#147c55":"#5bd1a5",red:light?"#b73e4b":"#fb8b98",purple:light?"#7a348f":"#bf9cf2",amber:light?"#9b6700":"#eeb759"};}
 function composeExport(c,meta){
@@ -269,32 +270,86 @@ function selectedMasterRows(){const [a,b]=monthBounds(masterMonth);return planni
 function overlapText(list){return [...new Set(list.map(v=>fmt(new Date(v.start).toISOString())+" → "+fmt(new Date(v.end).toISOString())+(v.verified?"":" (unverified)")))].join("; ")||"—";}
 function masterRows(rows){return rows.map(r=>[fmt(new Date(r.start).toISOString()),fmt(new Date(r.end).toISOString()),methodNames[r.mode],titles[keys.indexOf(r.key)],r.status,pct(r.winRate),pct(r.averageReturn),overlapText(r.agreements),overlapText(r.conflicts)]);}
 const masterColumns=["Entry / crossing","Exit / crossing","Method","Setup","Status","Historical win rate","Avg. gross return","Agreement intervals","Conflict intervals"];
+function seasonalRows(month){
+ const s=report.seasonality;if(!s)return null;
+ const [a,b]=monthBounds(month),dates=Array.from({length:b-a},(_,i)=>new Date((a+i)*86400000).toISOString().slice(0,10)),sessionSet=new Set(s.sessions||[]),m=month.slice(5);
+ const weeks=[];for(let i=0;i<dates.length;i+=7)weeks.push({start:i,end:Math.min(i+7,dates.length),label:"Week "+(1+i/7),stats:s.weekly[m+"-"+(1+i/7)]});
+ const days=dates.map((date,i)=>({date,start:i,end:i+1,closed:s.session==="nyse"&&date>=s.calendarStart&&date<=s.calendarEnd&&!sessionSet.has(date),weekday:s.weekdays[new Date(date+"T00:00:00Z").getUTCDay()],calendar:s.daily[date.slice(5)]}));
+ return {weeks,days,source:s};
+}
+function drawSeasonalStrips(ctx,P,month,L,R,T,dy){
+ const data=seasonalRows(month);if(!data)return;
+ const width=(R-L)/data.days.length,light=printing||document.body.classList.contains("light");
+ function block(start,end,y,stat,closed=false,weekly=false){
+  const exact=stat?.upRate,valid=Number.isFinite(exact)&&!closed,positive=valid&&exact>50,negative=valid&&exact<50,xx=L+start*width,w=(end-start)*width;
+  ctx.fillStyle=positive?(light?"#bde9cb":"#216948"):negative?(light?"#fac2c9":"#843a4a"):P.grid;ctx.fillRect(xx+1,y+4,Math.max(1,w-2),dy-8);
+  ctx.fillStyle=positive?(light?"#143e26":"#e8fff0"):negative?(light?"#621925":"#fff0f1"):P.muted;
+  ctx.textAlign="center";ctx.font="bold 15px system-ui";ctx.fillText(closed?"—":valid?(Math.round(exact)===50&&exact!==50?exact.toFixed(1):Math.round(exact))+"%":"—",xx+w/2,y+19,Math.max(1,w-4));
+  if(valid){ctx.font="12px system-ui";ctx.fillText(weekly?"N="+stat.samples+" · "+(stat.averageReturn>=0?"+":"")+stat.averageReturn.toFixed(2)+"%":"n="+stat.samples,xx+w/2,y+34,Math.max(1,w-4));}
+ }
+ const rows=[["Historical week of month",data.weeks,"stats"],["Weekday · last 2 months",data.days,"weekday"],["Historical calendar date",data.days,"calendar"]];
+ for(const [i,[label,blocks,key]] of rows.entries()){
+  const y=T+i*dy;ctx.fillStyle=P.fg;ctx.font="bold 17px system-ui";ctx.textAlign="right";ctx.fillText(label,L-12,y+26);
+  for(const v of blocks)block(v.start,v.end,y,v[key],v.closed,i===0);
+ }
+}
+function renderSeasonalDetails(parent,month){
+ const data=seasonalRows(month);if(!data)return;
+ const d=add(parent,"details","lc-context"),s=data.source;
+ add(d,"summary","","Seasonality values and sample sizes");
+ add(d,"p","lc-caption","Weekly blocks are calendar days 1–7, 8–14, 15–21, 22–28 and 29–month end. Colors use historical positive-return frequency, not return magnitude. Exact date uses the same month/day across the selected history. Weekday dates: "+s.recentStart+" through the day before "+s.recentEnd+". "+(s.session==="nyse"?"Scheduled NYSE closures are gray.":"Observed-session data; exchange closures cannot be verified.")+" Date basis: "+s.zone+". Flat returns count as nonpositive. N is the number of completed observations; no data is gray.");
+ const stats=v=>v?[pct(v.upRate),pct(v.averageReturn),v.samples]:["—","—","—"];
+ table(d,["Week","Up %","Avg. return","N"],data.weeks.map(v=>[v.label+" ("+(v.start+1)+"–"+v.end+")",...stats(v.stats)]));
+ table(d,["Date","Session","Weekday up %","Weekday avg. return","N","Calendar-date up %","Calendar-date avg. return","N"],data.days.map(v=>[v.date,v.closed?"Closed":s.session==="nyse"?"Scheduled / outside calendar coverage":"Unverified",...stats(v.weekday),...stats(v.calendar)]));
+}
 function drawMaster(c,rows,month){
  const ctx=c.getContext("2d"),P=exportPalette(),W=c.width,H=c.height,L=305,R=W-42,T=52,dy=48,[a,b]=monthBounds(month),x=t=>L+(Math.max(a,Math.min(b,wallDay(t)))-a)/(b-a)*(R-L);
  ctx.fillStyle=P.bg;ctx.fillRect(0,0,W,H);ctx.font="18px system-ui";ctx.textAlign="center";
- for(let d=0;d<b-a;d++){const xx=L+d/(b-a)*(R-L);ctx.fillStyle=P.grid;ctx.fillRect(xx,T,1,dy*9);if(d%5===0||d===b-a-1){ctx.fillStyle=P.muted;ctx.fillText(String(d+1),xx,T-15);}}
+ const days=seasonalRows(month)?.days||[],spacing=(R-L)/(b-a);
+ ctx.globalAlpha=.23;ctx.fillStyle=P.grid;for(const d of days)if(d.closed)ctx.fillRect(L+d.start*spacing,T,spacing,dy*9);ctx.globalAlpha=1;
+ for(let d=0;d<b-a;d++){const xx=L+d/(b-a)*(R-L);ctx.fillStyle=P.grid;ctx.fillRect(xx,T,1,dy*(report.seasonality?12:9));ctx.fillStyle=P.muted;ctx.font="15px system-ui";ctx.fillText(String(d+1),xx+(R-L)/(b-a)/2,T-15);}
  for(const [i,mode] of reportModes.entries())for(const [j,k] of keys.entries()){
   const y=T+(i*4+j)*dy;ctx.fillStyle=P.fg;ctx.textAlign="right";ctx.fillText((mode==="phase"?"Phase":"Zodiac")+" · "+titles[j],L-12,y+27);ctx.fillStyle=P.grid;ctx.fillRect(L,y+dy-1,R-L,1);
   for(const row of rows.filter(r=>r.mode===mode&&r.key===k)){const left=x(row.start),right=x(row.end);if(right<=left)continue;ctx.fillStyle=row.direction==="long"?P.green:P.red;ctx.globalAlpha=row.verified?1:.55;ctx.fillRect(left,y+8,Math.max(3,right-left),31);ctx.globalAlpha=1;}
  }
  const y=T+8*dy;ctx.fillStyle=P.fg;ctx.textAlign="right";ctx.fillText("Agreement / conflict",L-12,y+27);
  for(const [field,color] of [["agreements",P.blue],["conflicts",P.amber]])for(const row of rows)for(const o of row[field]){const left=x(o.start),right=x(o.end);if(right>left){ctx.fillStyle=color;ctx.fillRect(left,y+8,Math.max(2,right-left),31);}}
- ctx.fillStyle=P.muted;ctx.textAlign="center";ctx.fillText(month+" · "+displayZone()+" · scheduled closes when verified", (L+R)/2,H-18);
+ if(report.seasonality)drawSeasonalStrips(ctx,P,month,L,R,T+9*dy,dy);
+ if(Number.isInteger(masterCursor)&&masterCursor>=1&&masterCursor<=b-a){
+  const xx=L+(masterCursor-.5)*spacing;ctx.strokeStyle=P.gold;ctx.lineWidth=3;ctx.setLineDash([6,4]);ctx.beginPath();ctx.moveTo(xx,T-5);ctx.lineTo(xx,T+dy*(report.seasonality?12:9));ctx.stroke();ctx.setLineDash([]);
+ }
+ ctx.fillStyle=P.muted;ctx.font="16px system-ui";ctx.textAlign="center";ctx.fillText(month+" · "+displayZone()+" · scheduled closes when verified"+(report.seasonality?" · seasonality date basis: "+report.seasonality.zone:""), (L+R)/2,H-18);
 }
 function renderMaster(){
  const root=$("master-report");root.replaceChildren();const all=planningRows(report.results),current=monthKey(Date.parse(report.now));
  const months=[];let cursor=current,last=all.length?monthKey(Math.max(...all.map(r=>r.end))):current;
  while(cursor<=last&&months.length<18){months.push(cursor);const [y,m]=cursor.split("-").map(Number);cursor=new Date(Date.UTC(y,m,1)).toISOString().slice(0,7);}
  if(!months.includes(masterMonth))masterMonth=months[0]||current;
+ const [monthStart,monthEnd]=monthBounds(masterMonth),numDays=monthEnd-monthStart;
+ if(!Number.isInteger(masterCursor)||masterCursor<1||masterCursor>numDays)masterCursor=masterMonth===current?+fmt(report.now).slice(8,10):1;
  const a=panel(root,report.symbol+" · Combined Trading Opportunities Calendar","Both cycle methods · four primary historical setups each · planning view only, not a combined strategy.");
- const ctl=add(a.head,"div","chart-actions"),month=add(ctl,"select");month.setAttribute("aria-label","Planning month");for(const m of months){const o=add(month,"option","",m);o.value=m;}month.value=masterMonth;month.onchange=()=>{masterMonth=month.value;renderMaster();};
+ const ctl=add(a.head,"div","chart-actions"),month=add(ctl,"select");month.setAttribute("aria-label","Planning month");for(const m of months){const o=add(month,"option","",m);o.value=m;}month.value=masterMonth;month.onchange=()=>{masterMonth=month.value;masterCursor=null;renderMaster();};
  const sel=add(ctl,"select");sel.setAttribute("aria-label","Trade direction");for(const [v,t] of [["all","All trades"],["long","Longs"],["short","Shorts"]]){const o=add(sel,"option","",t);o.value=v;}sel.value=masterFilter;sel.onchange=()=>{masterFilter=sel.value;renderMaster();};
- const rows=selectedMasterRows(),c=add(a.p,"canvas","lc-chart");c.width=1600;c.height=535;c.setAttribute("role","img");c.setAttribute("aria-label","Monthly trade opportunities and overlaps");masterChart=[c,rows,masterMonth];drawMaster(...masterChart);
- legend(a.p,[["#5bd1a5","Long"],["#fb8b98","Short"],["#67aaf7","Two-method agreement"],["#eeb759","Conflict (takes priority)"]]);
- imageActions(ctl,c,()=>({mode:"combined",title:"Combined Trading Opportunities · "+masterMonth,lines:["Four primary setups per method · "+masterFilter+" · exact overlap dates in table"],legends:[[["green","Long"],["red","Short"],["blue","Agreement"],["amber","Conflict"]]],note:"Historical statistics, not a forecast. Faded bars: unverified schedule."}),()=>report.symbol+"_opportunities_"+masterMonth+".png");
- add(a.p,"p","lc-caption","Chronological by entry. Conflict = opposing directions at the same time; agreement = both methods share the same direction. Exact intersections are listed, including signals hidden by the direction filter. These are historical setups, not measured joint probabilities. Unverified schedule bars use astronomical crossing times.");
+ const rows=selectedMasterRows(),c=add(a.p,"canvas","lc-chart");c.width=1600;c.height=report.seasonality?685:535;c.setAttribute("role","img");c.setAttribute("aria-label","Monthly trade opportunities, overlaps, and three historical seasonality strips");masterChart=[c,rows,masterMonth];drawMaster(...masterChart);
+ const scan=add(a.p,"div","lc-timeline-controls"),readout=add(scan,"div","lc-timeline-readout"),range=add(scan,"input");range.type="range";range.min="1";range.max=String(numDays);range.step="1";range.style.width="100%";range.setAttribute("aria-label","Scan calendar day");
+ function updateDay(v){
+  masterCursor=Math.max(1,Math.min(numDays,Math.round(v)));range.value=String(masterCursor);drawMaster(...masterChart);
+  const date=new Date((monthStart+masterCursor-1)*86400000),dayISO=date.toISOString().slice(0,10),weekday=new Intl.DateTimeFormat("en-US",{weekday:"long",timeZone:"UTC"}).format(date),season=seasonalRows(masterMonth),stats=season?.days[masterCursor-1];
+  readout.replaceChildren();add(readout,"strong","",weekday+" · "+dayISO+(stats?.closed?" · NYSE closed":""));
+  const fmtStat=v=>v?pct(v.upRate)+" up (N="+v.samples+")":"Unavailable";
+  if(season){const week=season.weeks[Math.floor((masterCursor-1)/7)];add(readout,"span",""," · Week: "+fmtStat(week?.stats)+" · Recent weekday: "+fmtStat(stats?.weekday)+" · Historical date: "+fmtStat(stats?.calendar));}
+ }
+ range.oninput=()=>updateDay(Number(range.value));
+ function fromPointer(e){const r=c.getBoundingClientRect(),px=(e.clientX-r.left)*c.width/r.width;updateDay(1+Math.floor((px-305)/(c.width-42-305)*numDays));}
+ c.style.touchAction="none";c.addEventListener("pointerdown",e=>{c.setPointerCapture?.(e.pointerId);fromPointer(e);});c.addEventListener("pointermove",e=>{if(e.buttons===1||c.hasPointerCapture?.(e.pointerId))fromPointer(e);});
+ updateDay(masterCursor);
+
+ legend(a.p,[["#5bd1a5","Long"],["#fb8b98","Short"],["#67aaf7","Two-method agreement"],["#eeb759","Conflict (takes priority)"],["#216948","Historical up >50%"],["#843a4a","Historical up <50%"],["var(--muted)","50% / no data / closed"]]);
+ imageActions(ctl,c,()=>({mode:"combined",title:"Combined Trading Opportunities · "+masterMonth,lines:["Four primary setups per method · "+masterFilter+" · exact overlap dates in table",...(report.seasonality?["Historical week of month / calendar date · full lookback","Recent weekdays: "+report.seasonality.recentStart+" to before "+report.seasonality.recentEnd+" · "+report.seasonality.zone]:[])],legends:[[["green","Long"],["red","Short"],["blue","Agreement"],["amber","Conflict"]]],note:"Historical statistics, not a forecast. Faded bars: unverified schedule."}),()=>report.symbol+"_opportunities_"+masterMonth+".png");
+ add(a.p,"p","lc-caption","Drag the gold date cursor or its slider to inspect any numbered calendar day. Gray session columns indicate NYSE closures when known. Chronological by entry. Conflict = opposing directions at the same time; agreement = both methods share the same direction. Exact intersections are listed, including signals hidden by the direction filter. These are historical setups, not measured joint probabilities. Unverified schedule bars use astronomical crossing times.");
  if(!rows.length)add(a.p,"p","lc-message","No eligible opportunities in this month and direction.");
- else {const next=rows.findIndex(r=>r.status==="Upcoming");tableTools(a.head,table(a.p,masterColumns,masterRows(rows),(i,j)=>j===8&&rows[i].conflicts.length>0,i=>i===next?"lc-next":""));}
+ else {const next=rows.findIndex(r=>r.status==="Upcoming"),values=masterRows(rows);if(next>=0)values[next][4]="Upcoming · Next trade";tableTools(a.head,table(a.p,masterColumns,values,(i,j)=>j===8&&rows[i].conflicts.length>0,i=>i===next?nextRowClass(rows[i].direction):""));}
+ renderSeasonalDetails(a.p,masterMonth);
 }
 function render(){charts=[];projectionCharts=[];const sum=$("summary");sum.replaceChildren();const csv=report.source==="csv";
  const fields=[["Symbol",report.symbol],["Execution timing",report.executionTiming||"Prior eligible close"],["Probability window",report.maxHolding?("1–"+report.maxHolding+" sessions"):"Full cycle"],["Profitability window",report.maxProfitHolding?("1–"+report.maxProfitHolding+" sessions"):"Full cycle"],["Top windows",String(report.topCount??2)],["Zodiac resolution",String(report.results.find(r=>r.mode==="zodiac")?.step||"—")+"°"],["Actual price history",csv?fmt(report.start)+" → "+fmt(report.end):report.start+" → "+report.end],[csv?"Completed bars":"Daily closes / missing",csv?String(report.priceCount):report.priceCount+" / "+report.missingSessions],["Source",report.provider],["Display time zone",displayZone()],["Moon now",report.position.glyph+" "+report.position.degree.toFixed(1)+"° "+report.position.sign],["Phase now",report.position.phaseAngle.toFixed(1)+"°"]];
@@ -314,7 +369,9 @@ function exportCSV(){
   rows.push([],["Setup","Entry crossing ("+z+")","Entry close ("+z+")","Exit crossing ("+z+")","Exit close ("+z+")","Entry crossing UTC","Entry close UTC","Exit crossing UTC","Exit close UTC","Historical win rate (%)","Average gross return (%)"]);keys.forEach((k,j)=>r.efficiency[k]&&occurrences(r.efficiency[k]).forEach(p=>rows.push([titles[j]+" · "+(p.status||"Upcoming"),fmt(p.entryUTC),closeLabel(p.entryCloseUTC),fmt(p.exitUTC),closeLabel(p.exitCloseUTC),p.entryUTC,p.entryCloseUTC,p.exitUTC,p.exitCloseUTC,r.efficiency[k].winRate,r.efficiency[k].averageReturn])));
  }
  if(report.comparison){const r=report.comparison;rows.push([],["Two-cycle comparison"],["Holdout starts",r.holdoutStart],["Methodology",r.warning]);for(const [criterion,m] of Object.entries(r.byCriterion)){rows.push([],["Selection",criterion],["Period","Method","Gross return (%)","Win rate (%)","Average trade (%)","Closed-trade max drawdown (%)","Trades","Exposure (%)","Invalid"]);for(const [period,list] of [["Holdout",m.holdout],["Full history fitted",m.historical]])for(const a of list)rows.push([period,methodNames[a.method],a.totalReturn,a.winRate,a.averageReturn,a.maxDrawdown,a.trades,a.exposure,a.invalid]);}}
- if(masterMonth)rows.push([],["Combined Trading Opportunities Calendar",masterMonth,masterFilter],masterColumns,...masterRows(selectedMasterRows()));
+ if(masterMonth){rows.push([],["Combined Trading Opportunities Calendar",masterMonth,masterFilter],masterColumns,...masterRows(selectedMasterRows()));
+ const d=seasonalRows(masterMonth);if(d){const stats=v=>v?[v.upRate,v.averageReturn,v.samples]:["","",""];rows.push([],["Seasonality date basis",d.source.zone],["Recent weekdays",d.source.recentStart,"Before",d.source.recentEnd],["Calendar week","Up %","Average return %","N"],...d.weeks.map(v=>[v.label,...stats(v.stats)]),[],["Date","Closed","Weekday Up %","Average return %","N","Calendar date Up %","Average return %","N"],...d.days.map(v=>[v.date,v.closed?"Yes":"",...stats(v.weekday),...stats(v.calendar)]));}
+ }
  const cell=v=>{let x=String(v??"");if(typeof v==="string"&&/^[=+@-]/.test(x))x="'"+x;return '"'+x.replace(/"/g,'""')+'"';};
  const csv=rows.map(r=>r.map(cell).join(",")).join("\r\n");download(new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"}),report.symbol.replace(/[^A-Z0-9._-]/gi,"_")+"_lunar_cycles.csv");
 }
@@ -353,7 +410,7 @@ $("settings").addEventListener("submit",async e=>{
  const update=()=>{$("progress-label").textContent=stage+" · "+percent+"% · "+Math.floor((Date.now()-start)/1000)+"s";};
  update();const timer=setInterval(update,1000);notice("Calculating true lunar phase and zodiac…");
  try{const data=Object.fromEntries(new FormData(e.currentTarget));if(data.maxHolding==="custom")data.maxHolding=$("holding-days").value;if(data.maxProfitHolding==="custom")data.maxProfitHolding=$("profit-holding-days").value;if(data.source==="csv"){if(!csvText)throw Error("Select and finish loading a CSV first.");data.csv=csvText;if(data.interval==="custom")data.interval=$("minutes").value;}
- const result=await request({...data,stream:true},controller.signal,m=>{stage=m.stage;percent=m.percent;$("progress-meter").value=percent;update();});report=result;masterMonth=null;render();$("progress-meter").value=100;notice(report.symbol+" report complete. "+report.priceCount+" completed "+(report.source==="csv"?"bars":"daily closes")+"; "+report.results.map(r=>r.completeCycles+" "+r.mode+" cycles").join(" · ")+".");
+ const result=await request({...data,stream:true},controller.signal,m=>{stage=m.stage;percent=m.percent;$("progress-meter").value=percent;update();});report=result;masterMonth=null;masterCursor=null;render();$("progress-meter").value=100;notice(report.symbol+" report complete. "+report.priceCount+" completed "+(report.source==="csv"?"bars":"daily closes")+"; "+report.results.map(r=>r.completeCycles+" "+r.mode+" cycles").join(" · ")+".");
  }catch(e){notice(controller.signal.aborted?"Analysis cancelled. Previous report retained.":e.message,!controller.signal.aborted);}finally{clearInterval(timer);analysisController=null;b.disabled=false;$("analysis-progress").hidden=true;}
 });
 $("phase-tab").onclick=()=>choose("phase");$("zodiac-tab").onclick=()=>choose("zodiac");$("current").onchange=()=>{if(report)render();};$("subchart-now").onchange=()=>{try{localStorage.setItem("wolftrader-lunar-subchart-now",String($("subchart-now").checked));}catch{}if(report)render();};
