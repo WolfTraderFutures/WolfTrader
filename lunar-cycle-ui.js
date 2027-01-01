@@ -294,7 +294,7 @@ function renderReconciliation(){
 function renderV15Extras(){
  const root=$("method-overview");
  const hold=report.reconciliation?.byCriterion?.[reconciliationCriterion]?.holdout||[];
- const comparison=panel(root,"Which Approach Performed Better?","Ranked standalone, composite, and overlap configurations on the common holdout.");
+ const comparison=panel(root,"Which Approach Performed Better?","V1.6 ranked combination matrix · click a row to highlight the selected configuration.");
  const byMethod=Object.fromEntries(hold.map(x=>[x.method,x]));
  const row=(name,metric,period="—",shift="—")=>[name,period,shift,pct(metric?.totalReturn),pct(metric?.winRate),metric?.trades??"—",pct(metric?.maxDrawdown)];
  const matrixRows=[
