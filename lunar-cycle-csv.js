@@ -38,7 +38,8 @@ function splitCSV(line,sep){
 const header=s=>s.replace(/[\uFEFF"'<>\[\](){}\s_-]/g,"").toLowerCase();
 function rowsOf(csv){
  if(typeof csv!=="string"||csv.length>24*1024*1024)throw Error("CSV exceeds the 24 MB text limit.");
- const lines=csv.replace(/^\uFEFF/,"").trim().split(/\r?\n/).filter(x=>x.trim());
+ const lines=csv.replace(/^\uFEFF/,"").trim().split(/\r?
+/).filter(x=>x.trim());
  if(lines.length<3||lines.length>MAX_ROWS+1)throw Error("CSV must contain 2–500,000 data rows.");
  const head=lines.shift();let sep,d,t,c,s;
  for(const delimiter of [",","\t",";"]){
@@ -176,7 +177,8 @@ function upcoming(w,mode,step,now,count,info,eventList){
  for(let i=0;i<list.length;i++){
   const a=list[i];if(a.angle!==w.entry)continue;
   const b=list.slice(i+1).find(x=>x.angle===w.exit);if(!b)continue;
-  const prior=t=>{if(!expected)return null;const i=lowerBound(expected,t);return expected[i]?.time===t?expected[i].time:expected[i-1]?.time;};\n  const ac=prior(a.time),bc=prior(b.time);
+  const prior=t=>{if(!expected)return null;const i=lowerBound(expected,t);return expected[i]?.time===t?expected[i].time:expected[i-1]?.time;};
+  const ac=prior(a.time),bc=prior(b.time);
   if(expected&&(!ac||!bc||ac>=bc))continue;
   out.push({entryUTC:iso(a.time),exitUTC:iso(b.time),entryCloseUTC:ac?iso(ac):null,exitCloseUTC:bc?iso(bc):null});
   if(out.length>=count)break;
