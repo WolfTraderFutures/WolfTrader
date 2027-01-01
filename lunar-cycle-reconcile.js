@@ -94,12 +94,12 @@ function compare(timeline,models,boundaries,criterion){
 }
 function trainModels(timeline,step,minSamples,maximumSpan){
  return ["phase","zodiac"].map(mode=>{
-  const res=mode==="phase"?step:30;
+  const res=step;
   return study(null,mode,res,minSamples,{mapped:csv.mapCycles(timeline,mode,res),maximumSpan,skipValidation:true});
  });
 }
 function scheduledWindows(points,now,grid,key){
- const lookup=t=>grid?.[csv.lowerBound(grid,t)]?.time??null;
+ const lookup=t=>{if(!grid)return null;const i=csv.lowerBound(grid,t);return grid[i]?.time===t?grid[i].time:grid[i-1]?.time??null;};
  return windows(points,key).filter(w=>w.end>now).map(w=>{
   const a=lookup(w.start),b=w.truncated?null:lookup(w.end);
   return {...w,entryUTC:iso(w.start),exitUTC:iso(w.end),entryCloseUTC:a===null?null:iso(a),exitCloseUTC:b===null?null:iso(b),status:w.truncated?"Horizon ends — exit unverified":!grid?"Session unverified":a===null||b===null?"Schedule unavailable":a>=b?"No trade — same bar close":w.start<now?"Window underway":"Scheduled window"};
