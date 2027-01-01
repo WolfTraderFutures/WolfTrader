@@ -1,6 +1,6 @@
 "use strict";
 const lunar=require("./lunar-engine"),exchange=require("./exchange-sessions"),market=require("./market-data"),{study}=require("./lunar-cycle-study");
-const csv=require("./lunar-cycle-csv");
+const csv=require("./lunar-cycle-csv"),{reconcile}=require("./lunar-cycle-reconcile");
 const {Worker,isMainThread,workerData,parentPort}=require("node:worker_threads");
 const norm=x=>((x%360)+360)%360,day=86400000;
 const shift=(d,n)=>new Date(Date.parse(d)+n*day).toISOString().slice(0,10);
@@ -71,8 +71,9 @@ async function report(input,{now=new Date(),getCandles=market.candles}={}){
    }
    results.push(r);
   }
-  const last=ss.at(-1);
-  return {symbol,years,source:"provider",holdingUnit:"sessions",provider:raw.provider||"Historical provider",start:bars[0].date,end:bars.at(-1).date,priceCount:bars.length,missingSessions:ss.length-bars.length,requestedStart:start,minSamples,maximumSpan,count,now:now.toISOString(),position:lunar.position(now),lastClose:last,results,warning:"Historical in-sample optimizations are not forecasts. Gross close-to-close price returns exclude fees, borrow costs, slippage and dividends; provider corporate-action adjustments may vary. Holdout results are separately labeled."};
+  const last=ss.at(-1),prices=new Map(bars.map(b=>[b.date,b.close])),timeline=ss.map(s=>({time:Date.parse(s.close),close:prices.get(s.date)}));
+  const reconciliation=reconcile(timeline,results,{now,count,step,minSamples,maximumSpan,session:"nyse",minutes:1440,daily:true});
+  return {symbol,years,source:"provider",holdingUnit:"sessions",provider:raw.provider||"Historical provider",start:bars[0].date,end:bars.at(-1).date,priceCount:bars.length,missingSessions:ss.length-bars.length,requestedStart:start,minSamples,maximumSpan,count,now:now.toISOString(),position:lunar.position(now),lastClose:last,results,reconciliation,warning:"Historical in-sample optimizations are not forecasts. Gross close-to-close price returns exclude fees, borrow costs, slippage and dividends; provider corporate-action adjustments may vary. Holdout results are separately labeled."};
  }finally{active--;}
 }
 function uploadReport(input,{symbol,years,step,minSamples,maximumSpan,count,now}){
@@ -84,8 +85,9 @@ function uploadReport(input,{symbol,years,step,minSamples,maximumSpan,count,now}
   if(wins.length){const list=csv.events(+now,+now+400*day,mode,resolution);for(const w of wins)w.upcoming=csv.upcoming(w,mode,resolution,now,count,data,list);r.futureBoundaries=csv.events(+now-70*day,+now,mode,resolution).concat(list).map(({angle,time})=>({angle,time}));}
   results.push(r);
  }
+ const reconciliation=reconcile(data.timeline,results,{now,count,step,minSamples,maximumSpan,session:data.session,minutes:data.minutes,daily:data.daily});
  const warning="Historical optimizations can overfit. Gross close-to-close returns exclude fees, borrow, slippage and dividends. CSV prices are supplied by the user; corporate-action adjustments are unknown. "+(data.session==="observed"?"Observed bars only: scheduled closures and missing prices cannot be independently distinguished. Gaps above seven days invalidate affected cycles; future trade closes are not projected without a known session schedule.":"The NYSE regular-session grid is used; missing expected bars invalidate affected observations.")+" Explicit CSV UTC offsets override the selected source time zone.";
- return {symbol,years,source:"csv",provider:"Uploaded CSV",sourceZone:data.zone,session:data.session,interval:data.interval,holdingUnit:"bars",start:new Date(data.bars[0].time).toISOString(),end:new Date(data.bars.at(-1).time).toISOString(),priceCount:data.bars.length,missingSessions:data.session==="nyse"?data.missing:null,gapCount:data.gaps,futureExcluded:data.futureExcluded,requestedStart:data.requested,minSamples,maximumSpan,count,now:now.toISOString(),position:lunar.position(now),lastClose:null,results,warning};
+ return {symbol,years,source:"csv",provider:"Uploaded CSV",sourceZone:data.zone,session:data.session,interval:data.interval,holdingUnit:"bars",start:new Date(data.bars[0].time).toISOString(),end:new Date(data.bars.at(-1).time).toISOString(),priceCount:data.bars.length,missingSessions:data.session==="nyse"?data.missing:null,gapCount:data.gaps,futureExcluded:data.futureExcluded,requestedStart:data.requested,minSamples,maximumSpan,count,now:now.toISOString(),position:lunar.position(now),lastClose:null,results,reconciliation,warning};
 }
 if(!isMainThread&&workerData?.kind==="lunar-csv-report"){
  try{parentPort.postMessage({result:uploadReport(workerData.input,workerData.settings)});}

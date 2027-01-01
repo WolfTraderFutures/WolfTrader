@@ -1,7 +1,7 @@
 "use strict";
 const lunar=require("./lunar-engine.js");
 const norm=x=>((x%360)+360)%360, mean=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
-function study(bars,mode="phase",step=15,minSamples=10,{sessions,maximumSpan=359,mapped}={}){
+function study(bars,mode="phase",step=15,minSamples=10,{sessions,maximumSpan=359,mapped,skipValidation=false}={}){
  if(!["phase","zodiac"].includes(mode))throw Error("Invalid cycle.");
  if(mode==="zodiac")step=30;
  if(![5,10,15,30,45,90].includes(step)||!Number.isInteger(minSamples)||minSamples<10||minSamples>100)throw Error("Invalid research settings.");
@@ -57,7 +57,7 @@ function study(bars,mode="phase",step=15,minSamples=10,{sessions,maximumSpan=359
  // Independent chronological holdout: select on first 80%, purge train trades crossing into holdout.
  const split=Math.floor(complete.length*.8),train=complete.slice(0,split),test=complete.slice(split),testStart=test.length?get(test[0],0).index:Infinity;
  const validation={trainingCycles:train.length,holdoutCycles:test.length,results:{}};
- if(train.length>=minSamples&&test.length>=5)for(const [key,w] of Object.entries(rank(train,testStart))){
+ if(!skipValidation&&train.length>=minSamples&&test.length>=5)for(const [key,w] of Object.entries(rank(train,testStart))){
   if(w)validation.results[key]={entry:w.entry,exit:w.exit,span:w.span,direction:w.direction,training:w,holdout:metrics(samples(w.entry/step,w.span/step,test),w.direction)};
  }
  const path=Array.from({length:n+1},(_,i)=>{

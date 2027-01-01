@@ -1,4 +1,4 @@
-# Lunar Cycle Analysis V1.2.1 Beta
+# Lunar Cycle Analysis V1.3 Beta
 
 Independent, permission-gated module at `/lunar-cycle`. The existing Lunar Calendar is unchanged. Administrators have access by default; members need an explicit **Lunar Cycle Analysis** group permission. No migration grants it to existing groups.
 
@@ -36,3 +36,9 @@ Run `node --test lunar-cycle.test.js lunar-cycle-v11.test.js lunar-engine.test.j
 ## V1.2.1 previous/current cycle context
 - The full preceding cycle and current partial cycle are displayed before the future eligible occurrences. A fixed NOW line separates past from future; the independent cursor starts there. Gray context windows include past crossings and future windows omitted by the eligible-occurrence rules. They do not imply historical executions or alter the four rankings, reported statistics, or upcoming-trade table. All crossing timestamps continue to use the ephemeris and retain intraday precision.
 - Timeline labels include compact month/day and precise time, using the known scheduled trade close or the crossing time when no close is available. Entry and exit label lanes are allocated to avoid overlap; years appear on the time axis.
+
+## V1.3 Lunar Cycle Reconciliation
+- The final section shows current agreement/conflict, next shared window, a common calendar-time overlay of both normalized paths and their equal-weight mean, and two separate shaded direction strips (overlap and composite slope). Probability and profitability window selection are selectable.
+- Same-direction window overlap holds one position; conflict or no shared window stays flat. Composite holds long on rising normalized segments and short on falling ones. These are different rules. Each decision uses the first completed eligible bar close, with no synthetic prices.
+- Compare gross compounded return, win rate, average trade, closed-trade drawdown, trade count and exposure on identical history. Full-history selection is fitted; chronological holdout selects both profiles/windows only on first 80% of common bar grid. No transaction costs, forward fills or guaranteed predictive claim. Unknown session schedules show crossings only.
+- Amber distinguishes skipped future windows from gray previous context; basic daily/intraday optimizer is unchanged.

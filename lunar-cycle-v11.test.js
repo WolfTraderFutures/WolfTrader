@@ -122,3 +122,35 @@ test("previous and current cycles remain visible even if first eligible daily tr
  assert.equal(display.compactTimelineStamp({time:ms("2027-01-07T20:24:18Z"),close:null},"America/New_York"),"1/7 3:24:18 PM");
  assert.equal(display.compactTimelineStamp({time:ms("2027-01-07T20:24:18Z"),close:ms("2027-01-07T20:30:00Z")},"America/New_York"),"1/7 3:30 PM");
 });
+
+test("reconciliation distinguishes shared direction, one-sided signals and conflict",()=>{
+ const r=require("./lunar-cycle-reconcile");
+ assert.equal(r.agreement("long","long"),"long");
+ assert.equal(r.agreement("short","short"),"short");
+ assert.equal(r.agreement("long","short"),"conflict");
+ assert.equal(r.agreement("neutral","long"),"neutral");
+ assert.equal(r.agreement("conflict","long"),"conflict");
+ assert.equal(r.agreement(null,"long"),"unavailable");
+ const timeline=[100,110,120,100,90,100].map((close,i)=>({time:i*100,close}));
+ const points=[
+  {time:0,overlap:"neutral",compositeSignal:"long"},
+  {time:100,overlap:"long",compositeSignal:"long"},
+  {time:200,overlap:"short",compositeSignal:"neutral"},
+  {time:400,overlap:"neutral",compositeSignal:"neutral"},
+  {time:500,overlap:"neutral",compositeSignal:"unavailable"}];
+ const o=r.simulate(timeline,points,"overlap",true),c=r.simulate(timeline,points,"composite",true);
+ assert.equal(o.trades,2);assert.equal(c.trades,1);assert.equal(o.winRate,100);assert(Math.abs(c.totalReturn-20)<1e-8);
+ assert.notEqual(o.totalReturn,c.totalReturn);
+});
+
+test("reconciliation does not fabricate a trade when crossings share a close or the exit is outside the horizon",()=>{
+ const r=require("./lunar-cycle-reconcile"),points=[
+  {time:0,overlap:"neutral"},{time:110,overlap:"long"},{time:190,overlap:"neutral"},
+  {time:210,overlap:"short"},{time:400,overlap:"short"}];
+ const grid=[0,100,200,300,400].map(time=>({time,close:100}));
+ const ws=r.scheduledWindows(points,0,grid,"overlap");
+ assert.equal(ws[0].status,"No trade — same bar close");
+ assert.equal(ws[1].status,"Horizon ends — exit unverified");assert.equal(ws[1].exitCloseUTC,null);
+ assert.equal(r.scheduledWindows(points,0,null,"overlap")[0].status,"Session unverified");
+ assert.equal(r.simulate(grid,points,"overlap",true).trades,1);
+});
