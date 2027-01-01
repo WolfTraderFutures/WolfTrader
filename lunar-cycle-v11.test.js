@@ -90,7 +90,7 @@ test("future timelines preserve exact intraday crossing and scheduled bar closes
   for(const [i,m] of p.markers.entries()){
    const row=actual[Math.floor(i/2)],crossing=ms(i%2?row.exitUTC:row.entryUTC),close=ms(i%2?row.exitCloseUTC:row.entryCloseUTC);
    assert.equal(m.time,crossing);assert.equal(m.close,close);
-   assert.equal(close,grid[csv.lowerBound(grid,crossing)].time);
+   const idx=csv.lowerBound(grid,crossing);assert.equal(close,grid[idx]?.time===crossing?grid[idx].time:grid[idx-1].time);
    assert.equal(display.projectionAt(p,m.time).angle,i%2?90:0);
   }
   assert(p.markers.some(m=>lunar.local(m.close).time!=="16:00"));
@@ -154,3 +154,4 @@ test("reconciliation does not fabricate a trade when crossings share a close or 
  assert.equal(r.scheduledWindows(points,0,null,"overlap")[0].status,"Session unverified");
  assert.equal(r.simulate(grid,points,"overlap",true).trades,1);
 });
+

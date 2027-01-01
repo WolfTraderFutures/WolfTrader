@@ -1,11 +1,12 @@
 "use strict";
 const $=id=>document.getElementById(id),signs=["♈ Aries","♉ Taurus","♊ Gemini","♋ Cancer","♌ Leo","♍ Virgo","♎ Libra","♏ Scorpio","♐ Sagittarius","♑ Capricorn","♒ Aquarius","♓ Pisces"],phases=["New Moon","First Quarter","Full Moon","Third Quarter"],keys=["profitableLong","profitableShort","probabilityLong","probabilityShort"],titles=["Most profitable long","Most profitable short","Highest probability long","Highest probability short"];
-let report=null,selected="phase",charts=[],projectionCharts=[],reconciliationCharts=[],reconciliationCriterion="probability",printing=false,csvText=null,fileVersion=0,providerSymbol="MU",uploadSymbol="IMPORTED_CSV",sourceMode="provider";
+let report=null,selected="phase",charts=[],projectionCharts=[],reconciliationCharts=[],reconciliationCriterion="probability",printing=false,csvText=null,fileVersion=0,providerSymbol="MU",uploadSymbol="IMPORTED_CSV",sourceMode="provider",analysisController=null;
 const {normalizePath,windowRanges,formatInstant,tradeArrowGeometry,windowMarker,compactTimelineStamp,buildProjection,projectionAt}=LunarCycleDisplay;
 const EASTERN="America/New_York",displayZone=()=>$("display-zone").value||EASTERN,normalized=()=>$("cycle-display").value==="normalized";
+const phaseGlyphs=["🌑","🌒","🌓","🌔","🌕","🌖","🌗","🌘"];
 const fmt=v=>formatInstant(v,displayZone()),holding=()=>report.holdingUnit==="bars"?"bars":"sessions";
 const closeLabel=v=>v?fmt(v):"Session unverified";
-const pct=x=>Number.isFinite(x)?x.toFixed(2)+"%":"—",num=x=>Number.isFinite(x)?x.toFixed(1):"—",angle=x=>((x%360)+360)%360,lab=(mode,x)=>mode==="zodiac"?signs[Math.floor(angle(x)/30)]:(x===360?"360° / New Moon":x%90===0?x+"° / "+phases[x/90]:x+"°"),datestr=x=>x?x.date+" "+x.time+" "+x.zone:"—";
+const pct=x=>Number.isFinite(x)?x.toFixed(2)+"%":"—",num=x=>Number.isFinite(x)?x.toFixed(1):"—",angle=x=>((x%360)+360)%360,lab=(mode,x)=>mode==="zodiac"?signs[Math.floor(angle(x)/30)]+" "+(angle(x)%30).toFixed(0)+"°":(x===360?"360° / New Moon":x%90===0?x+"° / "+phases[x/90]:x+"°"),datestr=x=>x?x.date+" "+x.time+" "+x.zone:"—";
 function el(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;}
 function add(p,tag,cls,text){const node=el(tag,cls,text);p.append(node);return node;}
 function btn(p,label,fn){const b=add(p,"button","",label);b.type="button";b.addEventListener("click",fn);return b;}
@@ -13,7 +14,7 @@ function download(blob,name){const url=URL.createObjectURL(blob),a=el("a");a.hre
 function notice(msg,error=false){$("status").textContent=msg;$("status").classList.toggle("lc-error",error);}
 async function copyText(text){try{await navigator.clipboard.writeText(text);notice("Copied to clipboard.");}catch{notice("Clipboard unavailable in this browser. Use Download CSV instead.",true);}}
 function panel(parent,title,subtitle){const p=add(parent,"section","panel"),head=add(p,"div","lc-heading"),labels=add(head,"div");add(labels,"h2","",title);if(subtitle)add(labels,"small","",subtitle);return {p,head};}
-function cycleName(mode){return mode==="phase"?"True Lunar Phase":mode==="zodiac"?"Lunar zodiac":mode==="composite"?"50/50 composite":mode==="overlap"?"Overlap (both agree)":"Phase + zodiac reconciliation";}
+function cycleName(mode){return mode==="phase"?"Lunar phase (True Lunar Phase)":mode==="zodiac"?"Lunar zodiac":mode==="composite"?"50/50 composite":mode==="overlap"?"Overlap (both agree)":"Phase + zodiac reconciliation";}
 function criterionName(){return reconciliationCriterion==="probability"?"Highest probability":"Most profitable";}
 function reportHistory(){return (report.source==="csv"?fmt(report.start):report.start)+" → "+(report.source==="csv"?fmt(report.end):report.end);}
 function reportInterval(){return report.source==="csv"?(report.interval==="daily"?"Daily":report.interval+"-minute")+" bars · "+(report.session==="nyse"?"NYSE regular":"Observed sessions"):"Daily bars · NYSE regular";}
@@ -66,7 +67,7 @@ function draw(c,o,small){const light=printing||document.body.classList.contains(
  if(lo<=0&&hi>=0){ctx.strokeStyle=muted;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(L,y(0));ctx.lineTo(R,y(0));ctx.stroke();}
  const tick=o.kind==="window"?Math.max(o.step,Math.ceil(span/o.step/5)*o.step):o.mode==="zodiac"?30:90;
  const ticks=[];for(let a=0;a<=span;a+=tick)ticks.push(a);if(ticks.at(-1)!==span){if(span-ticks.at(-1)<tick*.45)ticks.pop();ticks.push(span);}
- for(const a of ticks){const xx=x(a);ctx.strokeStyle=grid;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(xx,T);ctx.lineTo(xx,B);ctx.stroke();ctx.textAlign=a===0?"left":a===span?"right":"center";ctx.fillStyle=fg;ctx.font=(small?21:24)+"px system-ui";const absolute=(o.start||0)+a;if(o.mode==="zodiac"){const s=signs[Math.floor(angle(absolute)/30)].split(" ");ctx.fillText(s[0],xx,B+23);ctx.font=(small?16:18)+"px system-ui";ctx.fillText(s[1],xx,B+48);}else{ctx.fillText((o.kind==="window"?angle(absolute):absolute)+"°",xx,B+22);const z=angle(absolute);if(z%90===0){ctx.font=(small?17:20)+"px system-ui";ctx.fillText(phases[z/90],xx,B+48);}}}
+ for(const a of ticks){const xx=x(a);ctx.strokeStyle=grid;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(xx,T);ctx.lineTo(xx,B);ctx.stroke();ctx.textAlign=a===0?"left":a===span?"right":"center";ctx.fillStyle=fg;ctx.font=(small?21:24)+"px system-ui";const absolute=(o.start||0)+a;if(o.mode==="zodiac"){const s=signs[Math.floor(angle(absolute)/30)].split(" ");ctx.fillText(s[0],xx,B+23);ctx.font=(small?16:18)+"px system-ui";ctx.fillText(s[1],xx,B+48);}else{ctx.fillText((o.kind==="window"?angle(absolute):absolute)+"°",xx,B+22);const z=angle(absolute);if(z%90===0){ctx.font=(small?17:20)+"px system-ui";ctx.fillText(phaseGlyphs[z/45]+" "+phases[z/90],xx,B+48);}}}
  if(o.window){ctx.save();ctx.globalAlpha=.14;ctx.fillStyle=o.window.direction==="long"?green:red;for(const [a,b] of windowRanges(o.window.entry,o.window.span))ctx.fillRect(x(a),T,x(b)-x(a),B-T);ctx.restore();}
  if(o.kind==="bar"||force){const vals=o.series[0].values,bw=(R-L)/vals.length*.70;vals.forEach(p=>{if(!Number.isFinite(p.y))return;const xx=x(p.a+o.step/2),top=Math.min(y(0),y(p.y)),h=Math.max(2,Math.abs(y(p.y)-y(0)));ctx.fillStyle=force?(p.y>=50?green:red):(p.y>=0?green:red);ctx.fillRect(xx-bw/2,top,bw,h);if(vals.length<=36){ctx.font=(vals.length>24?14:18)+"px system-ui";ctx.textAlign="center";ctx.fillStyle=fg;ctx.fillText(p.y.toFixed(force?0:1)+"%",xx,p.y>=0?top-12:top+h+12);}});if(force){ctx.strokeStyle=muted;ctx.setLineDash([6,5]);ctx.beginPath();ctx.moveTo(L,y(50));ctx.lineTo(R,y(50));ctx.stroke();ctx.setLineDash([]);}}
  else for(const s of o.series){ctx.strokeStyle=s.color==="gold"?gold:s.color==="red"?red:s.color==="green"?green:blue;ctx.lineWidth=s.color==="gold"?3:4;ctx.beginPath();let started=false;for(const p of s.values){if(!Number.isFinite(p.y)){started=false;continue;}const py=s.color==="gold"?yg(p.y):y(p.y);if(started)ctx.lineTo(x(p.a),py);else ctx.moveTo(x(p.a),py);started=true;}ctx.stroke();}
@@ -172,6 +173,37 @@ function makeProjection(parent,r,w,setup){
  range.oninput=()=>{select.value="";update(p.start+Number(range.value)*1000);};select.onchange=()=>{if(select.value!==""){const q=choices[Number(select.value)];if(q)update(q.time,q.marker);}};
  projectionCharts.push({c,p});update(p.now??p.start);
 }
+function renderBehavior(root,r){
+ const a=panel(root,r.mode==="phase"?"True Lunar Phase · Historical behavior":"Zodiac · Historical behavior","Detrended historical average cycle (0–100); descriptions are derived from the displayed sample, not predictions.");
+ const p=normalizePath(r.path).slice(0,-1),valid=p.filter(x=>Number.isFinite(x.normalized));
+ if(valid.length<3||Math.max(...valid.map(x=>x.normalized))-Math.min(...valid.map(x=>x.normalized))<1e-8){add(a.p,"p","","Insufficient variation or observations for meaningful turning points.");return;}
+ const hi=valid.reduce((x,y)=>x.normalized>=y.normalized?x:y),lo=valid.reduce((x,y)=>x.normalized<=y.normalized?x:y);
+ const label=x=>lab(r.mode,x.angle),highs=[],lows=[];
+ for(let i=0;i<p.length;i++){const prev=p[(i+p.length-1)%p.length],cur=p[i],next=p[(i+1)%p.length];if(![prev,cur,next].every(x=>Number.isFinite(x.normalized)))continue;if(cur.normalized>prev.normalized&&cur.normalized>next.normalized)highs.push(cur);if(cur.normalized<prev.normalized&&cur.normalized<next.normalized)lows.push(cur);}
+ highs.sort((x,y)=>y.normalized-x.normalized);lows.sort((x,y)=>x.normalized-y.normalized);
+ add(a.p,"p","lc-overview-lead",report.symbol+" reaches its historical cycle low at "+label(lo)+" and its peak at "+label(hi)+".");
+ const secondHigh=highs.find(x=>x.angle!==hi.angle),secondLow=lows.find(x=>x.angle!==lo.angle);
+ if(secondHigh||secondLow)add(a.p,"p","lc-note",[secondHigh?"Secondary high: "+label(secondHigh):null,secondLow?"Secondary low: "+label(secondLow):null].filter(Boolean).join(" · "));
+ add(a.p,"p","lc-note","Net historical rise: "+label(lo)+" → "+label(hi)+". Net decline: "+label(hi)+" → "+label(lo)+" (cyclic order; intermediate reversals may occur).");
+ if(r.mode==="phase"){
+  const value=x=>{const z=angle(x),i=Math.floor(z/r.step),f=(z-i*r.step)/r.step;return p[i]?.normalized+(p[(i+1)%p.length]?.normalized-p[i]?.normalized)*f;};
+  const dir=(x,y)=>Math.abs(y-x)<.5?"is roughly flat":y>x?"rises":"falls";
+  for(let i=0;i<4;i++){const x=i*90,v=value(x),before=value(x-45),after=value(x+45);if(![v,before,after].every(Number.isFinite))continue;add(a.p,"p","lc-note",phaseGlyphs[i*2]+" "+phases[i]+": "+report.symbol+" "+dir(before,v)+" into this phase and "+dir(v,after)+" afterward"+(before<v&&after>v?" — the rise continues past the phase.":before>v&&after<v?" — the decline continues past the phase.":".") );}
+ }else add(a.p,"p","lc-caption","Turning points are sampled at "+r.step+"° intervals. Sign labels include degrees within the sign; the exact turning point between sampled boundaries is unknown.");
+}
+function renderOpportunities(root,r){
+ if(!r.opportunities)return;
+ const a=panel(root,"Top distinct trading opportunities","Probability: "+(report.maxHolding?"1–"+report.maxHolding+" trading sessions":"full cycle")+" · profitability and return per session use the full allowed segment. Training-selected windows with separate holdout when sufficient.");
+ const groups=[["probabilityLong","Probability · long"],["probabilityShort","Probability · short"],["profitableLong","Profitability · long"],["profitableShort","Profitability · short"],["efficientLong","Return/session · long"],["efficientShort","Return/session · short"]];
+ for(const [key,title] of groups){
+  const d=add(a.p,"details","lc-context");d.open=key.startsWith("probability");add(d,"summary","",title);
+  const list=r.opportunities[key]||[];
+  if(!list.length){add(d,"p","lc-caption","No eligible windows for this setting. Try a longer history or holding period.");continue;}
+  add(d,"p","lc-caption",list[0].selection==="training"?"Selected using training cycles only; holdout is independent.":"Full-history selection only; insufficient independent holdout.");
+  table(d,["Rank","Entry → exit","Win rate","Avg return","Avg / max sessions","Return/session","Avg win / loss","Positive years","N","Holdout win / return / N"],list.map((w,i)=>[i+1,lab(r.mode,w.entry)+" → "+lab(r.mode,w.exit),pct(w.winRate),pct(w.averageReturn),num(w.averageSessions)+" / "+w.maxSessions,pct(w.returnPerSession),pct(w.averageWin)+" / "+pct(w.averageLoss),w.positiveYears+" / "+w.years,w.samples,w.holdout&&w.holdout.samples?pct(w.holdout.winRate)+" / "+pct(w.holdout.averageReturn)+" / "+w.holdout.samples:"Unavailable"]));
+  for(const [i,w] of list.entries()){const q=add(d,"details","lc-context");add(q,"summary","",title+" #"+(i+1)+" · next dates");if(w.upcoming?.length)table(q,["Entry crossing","Entry close","Exit crossing","Exit close"],w.upcoming.map(v=>[fmt(v.entryUTC),closeLabel(v.entryCloseUTC),fmt(v.exitUTC),closeLabel(v.exitCloseUTC)]));else add(q,"p","lc-caption","No eligible upcoming dates within the schedule and holding limit.");}
+ }
+}
 function renderCycle(r){const root=$(r.mode+"-report");root.replaceChildren();const mode=r.mode,phase=mode==="phase",heading=phase?"Lunar phase cycle":"Lunar zodiac cycle";
  const position=phase?report.position.phaseAngle:report.position.longitude,subNow=$("subchart-now").checked?position:undefined;
  const norm=normalized(),displayPath=normalizePath(r.path),historicalPoints=displayPath.map(p=>({a:p.angle,y:norm?p.normalized:p.averageReturn})),unit=holding();
@@ -180,6 +212,7 @@ function renderCycle(r){const root=$(r.mode+"-report");root.replaceChildren();co
  makeChart(main.p,main.head,{kind:"line",mode,step:r.step,series:vs,normalized:norm,title:norm?"Normalized cycle":"Average cumulative path",marker:position});legend(main.p,[["var(--cyan)",norm?"Normalized historical cycle (left axis)":"Historical average (left axis)"],...(current?[["var(--gold)","Current raw return from "+(report.source==="csv"?fmt(r.currentCycleStart):r.currentCycleStart)+" (right axis)"]]:[]),["var(--gold)","Current astronomical position"]]);
  if(norm){const p=displayPath.filter(x=>Number.isFinite(x.normalized));if(p.length){const hi=p.reduce((a,b)=>a.normalized>=b.normalized?a:b),lo=p.reduce((a,b)=>a.normalized<=b.normalized?a:b);add(main.p,"p","lc-caption","Normalized peak: "+lab(mode,hi.angle)+" ("+num(hi.normalized)+") · trough: "+lab(mode,lo.angle)+" ("+num(lo.normalized)+"). Detrended cycle, not RSI.");}}
  else if(r.peak&&r.trough)add(main.p,"p","lc-caption","Historical peak: "+lab(mode,r.peak.angle)+" ("+pct(r.peak.averageReturn)+") · trough: "+lab(mode,r.trough.angle)+" ("+pct(r.trough.averageReturn)+")");
+ renderBehavior(root,r);renderOpportunities(root,r);
  const g=add(root,"div","lc-bar-grid");
  for(const [kind,metric,title] of [["probability","winRate","Probability of an upward segment"],["bar","averageReturn","Mean segment return"]]){const a=panel(g,title,"Between adjacent angular boundaries");makeChart(a.p,a.head,{mode,kind,step:r.step,title,marker:subNow,series:[{values:r.intervals.map(i=>({a:i.angle,y:i[metric]}))}]});}
  add(root,"h2","lc-subhead","Strongest historical segments");const four=add(root,"div","lc-grid");
@@ -187,12 +220,12 @@ function renderCycle(r){const root=$(r.mode+"-report");root.replaceChildren();co
  makeChart(a.p,a.head,{mode,kind:"line",span:360,step:r.step,normalized:norm,window:w,marker:subNow,markerLabelBottom:true,title:titles[j]+(norm?" normalized context":" historical context"),series:[{color:"blue",values:historicalPoints}]},true);add(a.p,"p","lc-caption","Full historical cycle; highlighted window is the optimized setup (N = "+w.samples+" trades). The context line is not strategy profit.");
  const detail=add(a.p,"details","lc-context"),ds=add(detail,"summary","","View original selected-cohort trade path"),dh=add(detail,"div","lc-heading");makeChart(detail,dh,{mode,kind:"window",start:w.entry,span:w.span,step:r.step,direction:w.direction,setupWindow:w,marker:windowMarker(subNow,w.entry,w.span),markerLabelBottom:true,title:titles[j]+" cohort trade path",series:[{color:w.direction==="long"?"green":"red",values:w.path.map(p=>({a:p.angle,y:p.averageReturn}))}]},true);
  const stats=add(a.p,"div","lc-stats");for(const [label,v,focus] of [["Win rate",pct(w.winRate),j>=2],["Average return",pct(w.averageReturn),j<2],["Trades / avg. "+unit,w.samples+" / "+num(w.averageHolding),false]]){const n=add(stats,"div",focus?"focus":"");add(n,"small","",label);add(n,"b","",v);}});
- const eff=panel(root,"Efficiency Test","Ranked by average return or win rate; ties use secondary metric and sample count.");const er=keys.map((k,i)=>{const w=r.efficiency[k];return w?[titles[i],lab(mode,w.entry),lab(mode,w.exit),pct(w.averageReturn),pct(w.winRate),w.samples,num(w.averageHolding)]:[titles[i],"—","—","—","—","—","—"];});tableTools(eff.head,table(eff.p,["Setup","Entry boundary","Exit boundary","Average return","Win rate","Trades","Avg. "+unit],er,(i,j)=>i<2?j===3:j===4));
- const proj=panel(root,"Upcoming segment occurrences","Display time zone: "+displayZone()+". "+(report.source==="csv"&&report.session==="observed"?"Exact crossings only; future trade closes require a known session schedule.":"Exact crossing and first eligible scheduled trade close."));proj.p.classList.add("lc-projections");keys.forEach((k,i)=>{const w=r.efficiency[k],d=add(proj.p,"details");d.open=true;add(d,"summary","",titles[i]+(w?" · "+lab(mode,w.entry)+" → "+lab(mode,w.exit):""));if(!w?.upcoming?.length){add(d,"p","lc-message","No eligible upcoming occurrences in the available calendar.");return;}table(d,["Entry crossing","Entry trade close","Exit crossing","Exit trade close"],w.upcoming.map(v=>[fmt(v.entryUTC),closeLabel(v.entryCloseUTC),fmt(v.exitUTC),closeLabel(v.exitCloseUTC)]));makeProjection(d,r,w,titles[i]);});
+ const eff=panel(root,"Efficiency Test","Ranked by average return or win rate. Probability windows obey the selected holding limit; ties favor shorter holds.");const er=keys.map((k,i)=>{const w=r.efficiency[k];return w?[titles[i],lab(mode,w.entry),lab(mode,w.exit),pct(w.averageReturn),pct(w.winRate),w.samples,num(w.averageHolding)]:[titles[i],"—","—","—","—","—","—"];});tableTools(eff.head,table(eff.p,["Setup","Entry boundary","Exit boundary","Average return","Win rate","Trades","Avg. "+unit],er,(i,j)=>i<2?j===3:j===4));
+ const proj=panel(root,"Upcoming segment occurrences","Display time zone: "+displayZone()+". "+(report.source==="csv"&&report.session==="observed"?"Exact crossings only; future trade closes require a known session schedule.":"Exact crossing and prior eligible scheduled trade close."));proj.p.classList.add("lc-projections");keys.forEach((k,i)=>{const w=r.efficiency[k],d=add(proj.p,"details");d.open=true;add(d,"summary","",titles[i]+(w?" · "+lab(mode,w.entry)+" → "+lab(mode,w.exit):""));if(!w?.upcoming?.length){add(d,"p","lc-message","No eligible upcoming occurrences in the available calendar.");return;}table(d,["Entry crossing","Entry trade close","Exit crossing","Exit trade close"],w.upcoming.map(v=>[fmt(v.entryUTC),closeLabel(v.entryCloseUTC),fmt(v.exitUTC),closeLabel(v.exitCloseUTC)]));makeProjection(d,r,w,titles[i]);});
  const road=panel(root,"Segment roadmap","Per-boundary historical statistics; all returns are long-direction underlying returns.");tableTools(road.head,table(road.p,["From","To","Average return","Up probability","Trades","Avg. "+unit],r.intervals.map(i=>[lab(mode,i.angle),lab(mode,i.exit),pct(i.averageReturn),pct(i.winRate),i.samples,num(i.averageHolding)])));
  const v=panel(root,"Chronological holdout","Training: "+r.validation.trainingCycles+" cycles · holdout: "+r.validation.holdoutCycles+" cycles. These are independent training-selected windows, not the full-history winners.");tableTools(v.head,table(v.p,["Setup","Entry","Exit","Train return","Train wins","Holdout return","Holdout wins","Holdout trades"],keys.map((k,i)=>{const w=r.validation.results[k];return w?[titles[i],lab(mode,w.entry),lab(mode,w.exit),pct(w.training.averageReturn),pct(w.training.winRate),pct(w.holdout.averageReturn),pct(w.holdout.winRate),w.holdout.samples]:[titles[i],"—","—","—","—","—","—","—"];})));
 }
-const reconciliationNames={phase:"Lunar phase",zodiac:"Zodiac",overlap:"Overlap (both agree)",composite:"50/50 composite"};
+const reconciliationNames={phase:"True Lunar Phase",zodiac:"Zodiac",overlap:"Overlap (both agree)",composite:"50/50 composite"};
 const reconciliationState=s=>({long:"Long",short:"Short",conflict:"Conflict",neutral:"No trade",unavailable:"Unavailable"}[s]||"Unavailable");
 const reconciliationColors=light=>({long:light?"#167b50":"#5bd1a5",short:light?"#b53a50":"#fb8b98",conflict:light?"#9b6700":"#eeb759",neutral:light?"#d4dce6":"#38495e",unavailable:light?"#a7b0ba":"#536276"});
 const reportModes=["phase","zodiac","composite","overlap"];
@@ -201,7 +234,7 @@ function combinedMetadata(focus,r,t){
  const m=r.byCriterion[reconciliationCriterion],state=m.points.findLast(p=>p.time<=t),title=focus==="composite"?"Equal-weight normalized profile · slope direction":focus==="overlap"?"Shared directional trading windows":"Phase, zodiac & 50/50 composite";
  const status=focus==="composite"?"Direction: "+reconciliationState(state?.compositeSignal):focus==="overlap"?"Agreement: "+reconciliationState(state?.overlap):"Overlap: "+reconciliationState(state?.overlap)+" · Composite: "+reconciliationState(state?.compositeSignal);
  const metric=m.holdout.find(m=>m.method===focus);
- return {mode:focus,title,lines:["Selection: "+criterionName()+" · normalized historical profiles (0–100)"+(focus==="composite"?" · slope rule independent of window criterion":""),"Timeline: "+fmt(new Date(r.chartStart).toISOString())+" → "+fmt(new Date(r.chartEnd).toISOString()),"Cursor: "+fmt(new Date(t).toISOString())+" · "+status,metric?"Holdout: "+pct(metric.totalReturn)+" gross · Win rate "+pct(metric.winRate)+" · "+(metric.trades??"—")+" trades · Closed-trade drawdown "+pct(metric.maxDrawdown):null],legends:methodLegend(focus),note:"Historical profile, not a price forecast · first eligible completed close; no invented prices"};
+ return {mode:focus,title,lines:["Selection: "+criterionName()+" · normalized historical profiles (0–100)"+(focus==="composite"?" · slope rule independent of window criterion":""),"Timeline: "+fmt(new Date(r.chartStart).toISOString())+" → "+fmt(new Date(r.chartEnd).toISOString()),"Cursor: "+fmt(new Date(t).toISOString())+" · "+status,metric?"Holdout: "+pct(metric.totalReturn)+" gross · Win rate "+pct(metric.winRate)+" · "+(metric.trades??"—")+" trades · Closed-trade drawdown "+pct(metric.maxDrawdown):null],legends:methodLegend(focus),note:"Historical profile, not a price forecast · prior eligible completed close; no invented prices"};
 }
 function criterionControl(parent){
  const label=add(parent,"label","lc-check","Comparison selection ");const s=add(label,"select");
@@ -291,54 +324,11 @@ function renderReconciliation(){
  add(section.p,"p","lc-caption",r.warning+" Conflict and neutral are flat for overlap; composite is long on rising curve segments and short on falling segments. All future dates are conditional research windows, not orders.");
 }
 
-function renderV15Extras(){
- const root=$("method-overview");
- const hold=report.reconciliation?.byCriterion?.[reconciliationCriterion]?.holdout||[];
- const comparison=panel(root,"Which Approach Performed Better?","V1.6 ranked combination matrix · click a row to highlight the selected configuration.");
- const byMethod=Object.fromEntries(hold.map(x=>[x.method,x]));
- const row=(name,metric,period="—",shift="—")=>[name,period,shift,pct(metric?.totalReturn),pct(metric?.winRate),metric?.trades??"—",pct(metric?.maxDrawdown)];
- const matrixRows=[
-  row("Zodiac",byMethod.zodiac),
-  row("True Lunar Phase",byMethod.phase),
-  row("Zodiac + True Lunar Phase · 50/50",byMethod.composite),
-  row("Zodiac + True Lunar Phase · Complete overlap",byMethod.overlap)
- ];
- const adjustedRows=(report.adjusted?.sensitivity||[]).slice().sort((a,b)=>(b.holdoutScore??-Infinity)-(a.holdoutScore??-Infinity)).slice(0,10);
- for(const x of adjustedRows){
-  const p=x.length.toFixed(2)+" days",sh=(x.phaseShiftDays>=0?"+":"")+x.phaseShiftDays.toFixed(2)+" days",v={totalReturn:x.holdoutScore,winRate:null,trades:x.holdoutCycles,maxDrawdown:null};
-  matrixRows.push(row("Lunar Adjusted Phase",v,p,sh),row("Zodiac + Lunar Adjusted Phase · 50/50",v,p,sh),row("Zodiac + Lunar Adjusted Phase · Complete overlap",v,p,sh),row("True Lunar Phase + Lunar Adjusted Phase · 50/50",v,p,sh),row("All three models · 1/3 composite",v,p,sh),row("All three models · agreement overlap",v,p,sh));
- }
- const matrix=add(comparison.p,"div","lc-table");const rendered=table(matrix,["Configuration","Period","Phase shift","Holdout result","Win rate","Trades/cycles","Drawdown"],matrixRows);
- comparison.p.querySelectorAll("tbody tr").forEach((tr)=>{tr.tabIndex=0;tr.addEventListener("click",()=>{comparison.p.querySelectorAll("tbody tr").forEach(x=>x.classList.remove("lc-highlight"));tr.classList.add("lc-highlight");});});
-
- if(report.adjusted){
-  const a=panel(root,"Lunar Adjusted Phase Sensitivity","Synthetic elapsed-time cycle; astronomical lunar phases remain unchanged.");
-  add(a.p,"p","lc-overview-lead","Winning Lunar Adjusted Phase: "+report.adjusted.cycleDays.toFixed(2)+" days · phase shift "+(report.adjusted.phaseShiftDays>=0?"+":"")+report.adjusted.phaseShiftDays.toFixed(2)+" days");
-  const grid=add(a.p,"div","lc-table");
-  const rows=(report.adjusted.sensitivity||[]).slice().sort((x,y)=>(y.holdoutScore??-Infinity)-(x.holdoutScore??-Infinity)).map(x=>["Lunar Adjusted Phase",x.length.toFixed(2)+" days",(x.phaseShiftDays>=0?"+":"")+x.phaseShiftDays.toFixed(2)+" days",num(x.trainingScore),num(x.holdoutScore),x.trainingCycles,x.holdoutCycles]);
-  table(grid,["Model","Period","Phase shift","Train score","Holdout score","Train cycles","Holdout cycles"],rows.slice(0,20));
-  add(a.p,"p","lc-caption","Fixed epoch: "+fmt(report.adjusted.epoch)+" · selected in-sample by "+(report.adjusted.criterion==="profitability"?"profitability":"probability")+" · training cycles: "+report.adjusted.trainingCycles+" · holdout cycles: "+report.adjusted.holdoutCycles);
-  add(a.p,"p","lc-caption",report.adjusted.stableNearby?"The winner is supported by nearby candidate lengths.":"The winner is sensitive to nearby lengths; treat it as exploratory.");
- }
- const phaseRoot=$("phase-report"),zodiacRoot=$("zodiac-report");
- const phase=report.results.find(r=>r.mode==="phase"),zodiac=report.results.find(r=>r.mode==="zodiac");
- if(phase){
-  const a=panel(phaseRoot,"Lunar Phase Takeaways","Historical curve observations only; not forecasts or raw-return guarantees.");
-  add(a.p,"p","lc-note","Traditional lunar behavior: 🌑 New Moon · 🌒 Waxing Crescent · 🌓 First Quarter · 🌔 Waxing Gibbous · 🌕 Full Moon · 🌖 Waning Gibbous · 🌗 Third Quarter · 🌘 Waning Crescent. Read the historical curve and statistics below to see whether the market leads, follows, or reverses after each phase.");
-  add(a.p,"p","lc-note","🌑 New Moon · 🌒 Waxing Crescent · 🌓 First Quarter · 🌔 Waxing Gibbous · 🌕 Full Moon · 🌖 Waning Gibbous · 🌗 Third Quarter · 🌘 Waning Crescent");
-  if(phase.trough&&phase.peak)add(a.p,"p","lc-note","The historical path reaches its lowest point near "+phase.trough.angle+"° and highest point near "+phase.peak.angle+"°. It is a normalized/detrended curve observation; verify probability and return statistics in the efficiency tables.");
- }
- if(zodiac){
-  const a=panel(zodiacRoot,"Zodiac Takeaways","Boundary labels use the selected Moon-longitude resolution; finer resolution does not invent prices.");
-  if(zodiac.trough&&zodiac.peak)add(a.p,"p","lc-note","Historical trough: "+lab("zodiac",zodiac.trough.angle)+"; historical peak: "+lab("zodiac",zodiac.peak.angle)+". These are sampled boundary bins, not necessarily the middle or end of a zodiac sign.");
-  add(a.p,"p","lc-caption","Moon longitude is evaluated at the actual available price-bar close. Daily 15° is the default research resolution; 30° remains available for legacy comparison.");
- }
-}
 function render(){charts=[];projectionCharts=[];const sum=$("summary");sum.replaceChildren();const csv=report.source==="csv";
- const fields=[["Symbol",report.symbol],["Execution timing",report.executionTiming||"Prior eligible close"],["Zodiac resolution",String(report.results.find(r=>r.mode==="zodiac")?.step||"—")+"°"],["Actual price history",csv?fmt(report.start)+" → "+fmt(report.end):report.start+" → "+report.end],[csv?"Completed bars":"Daily closes / missing",csv?String(report.priceCount):report.priceCount+" / "+report.missingSessions],["Source",report.provider],["Display time zone",displayZone()],["Moon now",report.position.glyph+" "+report.position.degree.toFixed(1)+"° "+report.position.sign],["Phase now",report.position.phaseAngle.toFixed(1)+"°"]];
+ const fields=[["Symbol",report.symbol],["Execution timing",report.executionTiming||"Prior eligible close"],["Probability window",report.maxHolding?("1–"+report.maxHolding+" sessions"):"Full cycle"],["Top windows",String(report.topCount??2)],["Zodiac resolution",String(report.results.find(r=>r.mode==="zodiac")?.step||"—")+"°"],["Actual price history",csv?fmt(report.start)+" → "+fmt(report.end):report.start+" → "+report.end],[csv?"Completed bars":"Daily closes / missing",csv?String(report.priceCount):report.priceCount+" / "+report.missingSessions],["Source",report.provider],["Display time zone",displayZone()],["Moon now",report.position.glyph+" "+report.position.degree.toFixed(1)+"° "+report.position.sign],["Phase now",report.position.phaseAngle.toFixed(1)+"°"]];
  if(csv)fields.push(["Bar interval",report.interval==="daily"?"Daily":report.interval+" min"],["Source time zone",report.sourceZone],["Session",report.session==="nyse"?"NYSE regular":"Observed bars"],[report.session==="nyse"?"Missing expected bars":"Observed time gaps",report.session==="nyse"?String(report.missingSessions):String(report.gapCount)],["Future bars excluded",String(report.futureExcluded)]);
  for(const [label,value] of fields){const item=add(sum,"div","summary-item");add(item,"small","",label);add(item,"strong","",value);}add(sum,"p","lc-report-note",report.warning);
- report.results.forEach(renderCycle);renderOverview();renderV15Extras();renderCombinedViews();renderReconciliation();choose(selected);$("report").hidden=false;}
+ report.results.forEach(renderCycle);renderOverview();renderCombinedViews();renderReconciliation();choose(selected);$("report").hidden=false;}
 function choose(mode){selected=mode;for(const m of reportModes){$(m+"-report").hidden=m!==mode;$(m+"-tab").setAttribute("aria-pressed",String(m===mode));}for(const c of $("method-overview").querySelectorAll("[data-method]"))c.setAttribute("aria-pressed",String(c.getAttribute("data-method")===mode));}
 function redraw(){charts.forEach(({c,opts,small})=>draw(c,opts,small));projectionCharts.forEach(({c,p})=>drawProjection(c,p));reconciliationCharts.forEach(({c,r,m,t,focus})=>drawReconciliation(c,r,m,t,focus));}
 function exportCSV(){
@@ -347,6 +337,8 @@ function exportCSV(){
  for(const r of report.results){
   rows.push([],["Cycle",r.mode],["Average path angle","Mean cumulative return (%)","Samples","Normalized cycle (0–100)"],...normalizePath(r.path).map(p=>[p.angle,p.averageReturn,p.samples,p.normalized]),[],["Segment entry","Segment exit","Mean return (%)","Win rate (%)","Trades","Average "+unit],...r.intervals.map(i=>[i.angle,i.exit,i.averageReturn,i.winRate,i.samples,i.averageHolding]),[],["Setup","Entry","Exit","Span","Mean return (%)","Win rate (%)","Trades","Average "+unit]);
   keys.forEach((k,j)=>{const w=r.efficiency[k];if(w)rows.push([titles[j],w.entry,w.exit,w.span,w.averageReturn,w.winRate,w.samples,w.averageHolding]);});
+  rows.push([],["Distinct windows","Rank","Selection","Entry","Exit","Win rate","Avg return","Avg sessions","Max sessions","Return/session","Avg win","Avg loss","Positive years","Years","Trades","Holdout win","Holdout return","Holdout trades"]);
+  for(const [key,list] of Object.entries(r.opportunities||{}))list.forEach((w,i)=>{rows.push([key,i+1,w.selection,w.entry,w.exit,w.winRate,w.averageReturn,w.averageSessions,w.maxSessions,w.returnPerSession,w.averageWin,w.averageLoss,w.positiveYears,w.years,w.samples,w.holdout?.winRate,w.holdout?.averageReturn,w.holdout?.samples]);for(const d of w.upcoming||[])rows.push([key+" #"+(i+1),"Upcoming",fmt(d.entryUTC),closeLabel(d.entryCloseUTC),fmt(d.exitUTC),closeLabel(d.exitCloseUTC)]);});
   rows.push([],["Setup","Entry crossing ("+z+")","Entry close ("+z+")","Exit crossing ("+z+")","Exit close ("+z+")","Entry crossing UTC","Entry close UTC","Exit crossing UTC","Exit close UTC"]);keys.forEach((k,j)=>r.efficiency[k]?.upcoming?.forEach(p=>rows.push([titles[j],fmt(p.entryUTC),closeLabel(p.entryCloseUTC),fmt(p.exitUTC),closeLabel(p.exitCloseUTC),p.entryUTC,p.entryCloseUTC,p.exitUTC,p.exitCloseUTC])));
  }
  if(report.reconciliation){const r=report.reconciliation;rows.push([],["Lunar Cycle Reconciliation"],["Holdout starts",r.holdoutStart],["Methodology",r.warning]);for(const [criterion,m] of Object.entries(r.byCriterion)){rows.push([],["Selection",criterion],["Period","Method","Gross return (%)","Win rate (%)","Average trade (%)","Closed-trade max drawdown (%)","Trades","Exposure (%)","Invalid"]);for(const [period,list] of [["Holdout",m.holdout],["Full history fitted",m.historical]])for(const a of list)rows.push([period,reconciliationNames[a.method],a.totalReturn,a.winRate,a.averageReturn,a.maxDrawdown,a.trades,a.exposure,a.invalid]);rows.push(["Shared or composite","Direction","Entry crossing (UTC)","Entry close (UTC)","Exit crossing (UTC)","Exit close (UTC)","Status"]);for(const [name,list] of [["Overlap",m.upcoming],["Composite",m.compositeWindows]])for(const w of list)rows.push([name,w.direction,w.entryUTC,w.entryCloseUTC,w.exitUTC,w.exitCloseUTC,w.status]);}}
@@ -364,7 +356,14 @@ $("display-zone").onchange=()=>{try{localStorage.setItem("wolftrader-lunar-cycle
 $("cycle-display").onchange=()=>{if(report)render();};
 $("source").onchange=()=>{const isCSV=$("source").value==="csv";if(sourceMode==="provider")providerSymbol=$("symbol").value;else uploadSymbol=$("symbol").value;sourceMode=$("source").value;$("symbol").value=isCSV?uploadSymbol:providerSymbol;$("csv-import").hidden=!isCSV;$("provider-history").hidden=isCSV;$("symbol").maxLength=isCSV?64:15;$("symbol-label").firstChild.textContent=isCSV?"Market name":"Stock symbol";notice(isCSV?"Upload your own price CSV and confirm its settings.":"Enter a U.S. stock or ETF ticker.");};
 $("interval").onchange=()=>$("custom-interval").hidden=$("interval").value!=="custom";
-async function request(data){const response=await fetch("/api/lunar-cycle",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});const result=await response.json();if(!response.ok)throw Error(result.error||"Report unavailable.");return result;}
+async function request(data,signal,onProgress){
+ const response=await fetch("/api/lunar-cycle",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data),signal});
+ if(!response.ok||!data.stream||!response.body?.getReader){const result=await response.json();if(!response.ok)throw Error(result.error||"Report unavailable.");return result;}
+ const reader=response.body.getReader(),decoder=new TextDecoder();let pending="",result;
+ function accept(line){if(!line.trim())return;const message=JSON.parse(line);if(message.type==="progress")onProgress(message);else if(message.type==="error")throw Error(message.error);else if(message.type==="result")result=message.result;}
+ try{for(;;){const {done,value}=await reader.read();if(done)break;pending+=decoder.decode(value,{stream:true});const lines=pending.split("\n");pending=lines.pop();lines.forEach(accept);}pending+=decoder.decode();accept(pending);}finally{reader.releaseLock();}
+ if(!result)throw Error("Connection ended before the report completed. Please retry.");return result;
+}
 async function preview(){
  const version=++fileVersion,f=$("csv-input").files[0];csvText=null;if(!f)return;try{if(f.size>24*1024*1024)throw Error("CSV file exceeds 24 MB.");const raw=await f.text();if(version!==fileVersion)return;csvText=raw;const lines=raw.split(/\r?\n/).filter(x=>x.trim());const sample=lines.slice(0,5001).join("\n");
  const result=await request({action:"inspect",csv:sample,sourceZone:$("source-zone").value});if(version!==fileVersion)return;const sel=$("interval"),v=result.interval;if([...sel.options].some(o=>o.value===v))sel.value=v;else{sel.value="custom";$("minutes").value=v;}sel.onchange();$("csv-info").textContent=f.name+" · "+(lines.length-1).toLocaleString()+" rows · detected "+(v==="daily"?"daily bars":v+" minute bars")+". Confirm the interval, source time zone and session.";
@@ -372,9 +371,20 @@ async function preview(){
 }
 $("csv-input").onchange=()=>{const f=$("csv-input").files[0];if(f){uploadSymbol=f.name.replace(/\.[^.]+$/,"").replace(/[^A-Z0-9@.$/^:_+=#&() -]/gi," ").trim().slice(0,64).toUpperCase()||"IMPORTED_CSV";$("symbol").value=uploadSymbol;}preview();};
 $("source-zone").onchange=()=>{if($("csv-input").files.length)preview();};
-$("settings").addEventListener("submit",async e=>{e.preventDefault();const b=$("run");b.disabled=true;notice("Calculating both lunar cycles…");try{const data=Object.fromEntries(new FormData(e.currentTarget));if(data.source==="csv"){if(!csvText)throw Error("Select and finish loading a CSV first.");data.csv=csvText;if(data.interval==="custom")data.interval=$("minutes").value;}const result=await request(data);report=result;render();notice(report.symbol+" report complete. "+report.priceCount+" completed "+(report.source==="csv"?"bars":"daily closes")+"; "+report.results.map(r=>r.completeCycles+" "+r.mode+" cycles").join(" · ")+".");}catch(e){notice(e.message,true);}finally{b.disabled=false;}});
+$("max-holding").onchange=()=>$("custom-holding").hidden=$("max-holding").value!=="custom";
+$("cancel-analysis").onclick=()=>analysisController?.abort();
+$("settings").addEventListener("submit",async e=>{
+ e.preventDefault();if(analysisController)return;const b=$("run"),controller=new AbortController();analysisController=controller;b.disabled=true;
+ $("analysis-progress").hidden=false;$("progress-meter").value=0;const start=Date.now();let stage="Starting analysis",percent=0;
+ const update=()=>{$("progress-label").textContent=stage+" · "+percent+"% · "+Math.floor((Date.now()-start)/1000)+"s";};
+ update();const timer=setInterval(update,1000);notice("Calculating true lunar phase and zodiac…");
+ try{const data=Object.fromEntries(new FormData(e.currentTarget));if(data.maxHolding==="custom")data.maxHolding=$("holding-days").value;if(data.source==="csv"){if(!csvText)throw Error("Select and finish loading a CSV first.");data.csv=csvText;if(data.interval==="custom")data.interval=$("minutes").value;}
+ const result=await request({...data,stream:true},controller.signal,m=>{stage=m.stage;percent=m.percent;$("progress-meter").value=percent;update();});report=result;render();$("progress-meter").value=100;notice(report.symbol+" report complete. "+report.priceCount+" completed "+(report.source==="csv"?"bars":"daily closes")+"; "+report.results.map(r=>r.completeCycles+" "+r.mode+" cycles").join(" · ")+".");
+ }catch(e){notice(controller.signal.aborted?"Analysis cancelled. Previous report retained.":e.message,!controller.signal.aborted);}finally{clearInterval(timer);analysisController=null;b.disabled=false;$("analysis-progress").hidden=true;}
+});
 $("phase-tab").onclick=()=>choose("phase");$("zodiac-tab").onclick=()=>choose("zodiac");$("composite-tab").onclick=()=>choose("composite");$("overlap-tab").onclick=()=>choose("overlap");$("current").onchange=()=>{if(report)render();};$("subchart-now").onchange=()=>{try{localStorage.setItem("wolftrader-lunar-subchart-now",String($("subchart-now").checked));}catch{}if(report)render();};
 try{$("subchart-now").checked=localStorage.getItem("wolftrader-lunar-subchart-now")!=="false";}catch{}$("csv").onclick=exportCSV;$("print").onclick=()=>window.print();
 try{document.body.classList.toggle("light",localStorage.getItem("wolftrader-lunar-cycle-theme")==="light");}catch{}
 function themeLabel(){$("theme").textContent=document.body.classList.contains("light")?"Dark mode":"Light mode";}themeLabel();$("theme").onclick=()=>{document.body.classList.toggle("light");try{localStorage.setItem("wolftrader-lunar-cycle-theme",document.body.classList.contains("light")?"light":"dark");}catch{}themeLabel();redraw();};
 window.addEventListener("beforeprint",()=>{printing=true;redraw();});window.addEventListener("afterprint",()=>{printing=false;redraw();});
+

@@ -56,17 +56,18 @@ function windows(points,key="overlap"){
  if(active)out.push({...active,truncated:points.at(-1)?.[key]===active.direction||key==="compositeSignal"});
  return out;
 }
-// State switches execute at the first eligible completed close. Same-close
+// State switches execute at the configured eligible completed close. Same-close
 // switches net to the closing-bar state. A missing price invalidates the
 // affected trade; do not invent a price or hold a stale position through gaps.
-function simulate(timeline,points,key,available){
+function simulate(timeline,points,key,available,timing="next"){
  if(!available||timeline.length<2||points.length<2)return null;
  const signalKey={phase:"phaseSignal",zodiac:"zodiacSignal",overlap:"overlap",composite:"compositeSignal"}[key];
  let at=0,state="neutral",entry=null,missing=0,invalid=0,n=0,win=0,sum=0,equity=1,peak=1,dd=0,exposure=0;
  for(let i=0;i<timeline.length;i++){
   const b=timeline[i];if(!valid(b.close)||b.gap)missing++;
-  while(at+1<points.length&&points[at+1].time<=b.time)at++;
-  const v=points[at],s=i===timeline.length-1||!v||v.time>b.time?"neutral":v[signalKey],next=s==="long"||s==="short"?s:"neutral";
+  const instant=timing==="prior"&&timeline[i+1]?timeline[i+1].time-1:b.time;
+  while(at+1<points.length&&points[at+1].time<=instant)at++;
+  const v=points[at],s=i===timeline.length-1||!v||v.time>instant?"neutral":v[signalKey],next=s==="long"||s==="short"?s:"neutral";
   if(next===state)continue;
   if(entry){
    if(i>entry.idx&&valid(b.close)&&entry.missing===missing){
@@ -88,14 +89,14 @@ function availability(models,criterion){
  const a=both(models[0]),b=both(models[1]),c=models.every(m=>m?.completeCycles>=10&&m.path.every(p=>valid(p.averageReturn)));
  return {phase:a,zodiac:b,overlap:a&&b,composite:c};
 }
-function compare(timeline,models,boundaries,criterion){
+function compare(timeline,models,boundaries,criterion,timing){
  const pts=series(models,boundaries,timeline[0].time,timeline.at(-1).time,criterion),ok=availability(models,criterion);
- return METHODS.map(method=>({method,...(simulate(timeline,pts,method,ok[method])??{trades:null,totalReturn:null,winRate:null,averageReturn:null,maxDrawdown:null,exposure:null,invalid:null})}));
+ return METHODS.map(method=>({method,...(simulate(timeline,pts,method,ok[method],timing)??{trades:null,totalReturn:null,winRate:null,averageReturn:null,maxDrawdown:null,exposure:null,invalid:null})}));
 }
-function trainModels(timeline,step,minSamples,maximumSpan){
- return ["phase","zodiac"].map(mode=>{
+function trainModels(timeline,step,minSamples,maximumSpan,bounds,maxHolding,timing){
+ return ["phase","zodiac"].map((mode,i)=>{
   const res=step;
-  return study(null,mode,res,minSamples,{mapped:csv.mapCycles(timeline,mode,res),maximumSpan,skipValidation:true});
+  return study(null,mode,res,minSamples,{mapped:csv.mapCycles(timeline,mode,res,{eventList:bounds[i],timing}),maximumSpan,maxHolding,topCount:1,skipValidation:true});
  });
 }
 function scheduledWindows(points,now,grid,key){
@@ -105,21 +106,22 @@ function scheduledWindows(points,now,grid,key){
   return {...w,entryUTC:iso(w.start),exitUTC:iso(w.end),entryCloseUTC:a===null?null:iso(a),exitCloseUTC:b===null?null:iso(b),status:w.truncated?"Horizon ends — exit unverified":!grid?"Session unverified":a===null||b===null?"Schedule unavailable":a>=b?"No trade — same bar close":w.start<now?"Window underway":"Scheduled window"};
  });
 }
-function reconcile(timeline,models,{now,count,step,minSamples,maximumSpan,session,minutes,daily}){
+function reconcile(timeline,models,{now,count,step,minSamples,maximumSpan,session,minutes,daily,boundaries,maxHolding=Infinity,timing="next"}){
  if(timeline.length<3)return null;
  const start=timeline[0].time,end=timeline.at(-1).time,split=Math.floor(timeline.length*.8);
  const cut=timeline[split].time,history=timeline.slice(0,split),holdout=timeline.slice(split);
- const bounds=["phase","zodiac"].map(mode=>csv.events(start-40*DAY,Math.max(end,+now+400*DAY),mode,mode==="phase"?step:30));
+ const bounds=boundaries||["phase","zodiac"].map(mode=>csv.cachedEvents(start-40*DAY,Math.max(end,+now+400*DAY),mode,step));
  const phaseZeros=bounds[0].filter(b=>b.angle===0),prior=phaseZeros.filter(b=>b.time<=+now),future=phaseZeros.filter(b=>b.time>+now);
  const chartStart=prior.at(-2)?.time??+now-40*DAY,chartEnd=future[count]?.time??future.at(-1)?.time;
  if(!chartEnd)return null;
- const trained=trainModels(history,step,minSamples,maximumSpan),grid=session==="observed"?null:csv.barSchedule(chartStart,chartEnd+7*DAY,minutes,daily).map(time=>({time}));
+ const trained=trainModels(history,step,minSamples,maximumSpan,bounds,maxHolding,timing),grid=session==="observed"?null:csv.barSchedule(chartStart,chartEnd+7*DAY,minutes,daily).map(time=>({time}));
  const byCriterion={};
  for(const criterion of ["probability","profitable"]){
   const points=series(models,bounds,chartStart,chartEnd,criterion);
   const current=points.findLast(p=>p.time<=+now)||null;
-  byCriterion[criterion]={points,current,upcoming:scheduledWindows(points,+now,grid,"overlap"),compositeWindows:scheduledWindows(points,+now,grid,"compositeSignal"),historical:compare(timeline,models,bounds,criterion),holdout:compare(holdout,trained,bounds,criterion)};
+  byCriterion[criterion]={points,current,upcoming:scheduledWindows(points,+now,grid,"overlap"),compositeWindows:scheduledWindows(points,+now,grid,"compositeSignal"),historical:compare(timeline,models,bounds,criterion,timing),holdout:compare(holdout,trained,bounds,criterion,timing)};
  }
  return {start:iso(start),end:iso(end),holdoutStart:iso(cut),holdoutBars:holdout.length,chartStart,chartEnd,now:+now,criterion:"probability",byCriterion,warning:"Historical gross returns before costs and slippage; one unlevered position at a time; long/short overlap within either cycle is neutral. Equally weighted detrended shapes are not prices. Holdout uses models fitted only to the first 80% of the same chronological bar grid. Closed-trade drawdown. No guaranteed predictive edge."};
 }
 module.exports={signal,agreement,series,windows,simulate,scheduledWindows,reconcile};
+

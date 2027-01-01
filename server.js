@@ -87,7 +87,16 @@ const server=http.createServer(async(req,res)=>{
  }
  if(req.method==="POST"&&url==="/api/lunar-cycle"){
   if(req.headers["sec-fetch-site"]==="cross-site")return send(res,403,{error:"Cross-site request denied."});
-  try{const input=await body(req,32*1024*1024);if(input.action==="inspect")return send(res,200,cycleService.inspectCSV(input.csv,input.sourceZone));return send(res,200,await cycleService.report(input));}
+  try{
+   const input=await body(req,32*1024*1024);if(input.action==="inspect")return send(res,200,cycleService.inspectCSV(input.csv,input.sourceZone));
+   if(!input.stream)return send(res,200,await cycleService.report(input));
+   const control=new AbortController();res.on("close",()=>control.abort());
+   res.writeHead(200,{"Content-Type":"application/x-ndjson; charset=utf-8","Cache-Control":"no-store, no-transform","X-Accel-Buffering":"no"});res.flushHeaders();
+   const write=message=>{if(!res.destroyed)res.write(JSON.stringify(message)+"\n");};
+   try{const result=await cycleService.report(input,{signal:control.signal,onProgress:progress=>write({type:"progress",...progress})});write({type:"result",result});}
+   catch(e){write({type:"error",error:e.publicMessage||e.message||"Lunar cycle report unavailable."});}
+   if(!res.destroyed)res.end();return;
+  }
   catch(e){return send(res,e.status||400,{error:e.publicMessage||e.message||"Lunar cycle report unavailable."});}
  }
  if(req.method==="POST"&&url==="/api/earnings"){
@@ -117,4 +126,5 @@ const server=http.createServer(async(req,res)=>{
 });
 server.requestTimeout=30000;
 accounts.init().then(()=>server.listen(Number(process.env.PORT||3000),"0.0.0.0",()=>console.log("Wolf Trader Portal ready"))).catch(e=>{console.error("Database initialization failed",e.code||"configuration error");process.exit(1)});
+
 

@@ -88,6 +88,7 @@ function barSchedule(start,end,minutes,daily){
   if(daily){if(b>=start&&b<=end)out.push(b);continue;}
   for(let t=a+minutes*MIN;t<b;t+=minutes*MIN)if(t>=start&&t<=end)out.push(t);
   if(b>=start&&b<=end)out.push(b);
+  if(out.length>MAX_ROWS)throw Error("Expected session grid exceeds 500,000 bars; shorten the history or use a coarser interval.");
  }
  return out;
 }
@@ -142,46 +143,57 @@ function parseUpload(csv,opts={},now=new Date()){
  return {timeline,bars,interval,minutes,daily,session,zone,convention,missing,gaps,explicitOffsets,futureExcluded:actual.length-actual.filter(b=>b.time<=+now).length,requested,sourceSymbol:[...symbols][0]||null};
 }
 function lowerBound(list,t){let a=0,b=list.length;while(a<b){const m=(a+b)>>1;if(list[m].time<t)a=m+1;else b=m;}return a;}
+const eventCache=new Map();
 function events(start,end,mode,step){
  const field=mode==="phase"?"phaseAngle":"longitude",out=[];let lo=start,a=lunar.position(lo)[field],u=a;
  while(lo<end){
   const hi=Math.min(end,lo+DAY/4),b=lunar.position(hi)[field],v=u+norm(b-a);
   for(let k=Math.floor(u/step)+1;k<=Math.floor(v/step);k++){
-   const target=norm(k*step);let l=lo,h=hi;
-   while(h-l>1){const m=Math.floor((l+h)/2);if(norm(lunar.position(m)[field]-target+180)-180<0)l=m;else h=m;}
+   const target=norm(k*step);let l=lo,h=hi,fl=u-k*step,fh=v-k*step;
+   // Secant interpolation on the smooth, monotonic ephemeris, with a bracketed fallback.
+   while(h-l>1){const m=Math.max(l+1,Math.min(h-1,Math.round(l+(h-l)*(-fl)/(fh-fl))));const f=norm(lunar.position(m)[field]-target+180)-180;if(f<0){l=m;fl=f;}else{h=m;fh=f;}}
    out.push({k,angle:target,time:h});
   }
   lo=hi;a=b;u=v;
  }
  return out;
 }
-function mapCycles(timeline,mode,step){
+// Reuse ephemeris across symbols and full/training samples. Cache only public astronomy.
+function cachedEvents(start,end,mode,step){
+ const a=Date.UTC(new Date(start).getUTCFullYear(),0,1),b=Date.UTC(new Date(end).getUTCFullYear()+1,0,1),key=[a,b,mode,step].join("|");
+ if(!eventCache.has(key)){if(eventCache.size>=4)eventCache.delete(eventCache.keys().next().value);eventCache.set(key,events(a,b,mode,step));}
+ return eventCache.get(key).filter(e=>e.time>=start&&e.time<=end);
+}
+function mapCycles(timeline,mode,step,{eventList,timing="next"}={}){
  const n=360/step,cycles=new Map(),missing=[0];
  timeline.forEach(b=>missing.push(missing.at(-1)+(b.close===undefined||b.gap?1:0)));
- for(const ev of events(timeline[0].time,timeline.at(-1).time,mode,step)){
-  const idx=lowerBound(timeline,ev.time),b=timeline[idx],c=Math.floor(ev.k/n),i=ev.k%n;
+ for(const ev of eventList||events(timeline[0].time,timeline.at(-1).time,mode,step)){
+  if(ev.time<timeline[0].time||ev.time>timeline.at(-1).time)continue;
+  let idx=lowerBound(timeline,ev.time);if(timing==="prior"&&timeline[idx]?.time!==ev.time)idx--;const b=timeline[idx],c=Math.floor(ev.k/n),i=ev.k%n;
   if(!cycles.has(c))cycles.set(c,Array(n).fill(null));
-  if(b&&b.close!==undefined&&b.time-ev.time<=7*DAY)cycles.get(c)[i]={price:b.close,date:iso(b.time),angle:ev.angle,index:idx};
+  if(b&&b.close!==undefined&&Math.abs(b.time-ev.time)<=7*DAY)cycles.get(c)[i]={price:b.close,date:iso(b.time),angle:ev.angle,index:idx,sessionIndex:b.sessionIndex??idx};
  }
  return {cycles,missing};
 }
 function upcoming(w,mode,step,now,count,info,eventList){
  if(!w)return [];
  const end=+now+400*DAY,list=eventList||events(+now,end,mode,step);
- let expected=null;if(info.session==="nyse"){
+ let expected=info.futureGrid??null;if(info.session==="nyse"&&!expected){
   const until=Math.min(end,Date.parse(exchange.coverage.end+"T00:00:00Z")-DAY);
-  if(until>+now)expected=barSchedule(+now,until,info.minutes,info.daily).map(time=>({time}));
+  if(until>+now)expected=barSchedule(+now-7*DAY,until,info.minutes,info.daily).map(time=>({time}));
  }
  const out=[];
  for(let i=0;i<list.length;i++){
-  const a=list[i];if(a.angle!==w.entry)continue;
+  const a=list[i];if(a.angle!==w.entry||a.time<+now)continue;
   const b=list.slice(i+1).find(x=>x.angle===w.exit);if(!b)continue;
   const prior=t=>{if(!expected)return null;const i=lowerBound(expected,t);return expected[i]?.time===t?expected[i].time:expected[i-1]?.time;};
   const ac=prior(a.time),bc=prior(b.time);
-  if(expected&&(!ac||!bc||ac>=bc))continue;
+  if(expected&&(!ac||!bc||ac>=bc||ac<+now))continue;
+  if(expected&&Number.isFinite(w.holdingLimit)){const start=lowerBound(expected,ac),end=lowerBound(expected,bc);const sessions=info.daily?end-start:Math.max(1,(expected[end].sessionIndex??end)-(expected[start].sessionIndex??start));if(sessions>w.holdingLimit)continue;}
   out.push({entryUTC:iso(a.time),exitUTC:iso(b.time),entryCloseUTC:ac?iso(ac):null,exitCloseUTC:bc?iso(bc):null});
   if(out.length>=count)break;
  }
  return out;
 }
-module.exports={parseStamp,inspect,parseUpload,events,mapCycles,upcoming,lowerBound,barSchedule,MAX_ROWS};
+module.exports={parseStamp,inspect,parseUpload,events,cachedEvents,mapCycles,upcoming,lowerBound,barSchedule,MAX_ROWS};
+
