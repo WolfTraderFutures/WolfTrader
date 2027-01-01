@@ -32,15 +32,15 @@ function project(w,mode,now=new Date(),count=6,prepared){
  }
  return out;
 }
-const VERSION="1.8.0",LIMIT=120000;
+const VERSION="1.9.0",LIMIT=120000;
 let active=false,worker=null,sequence=0;
 const priceCache=new Map(),reportCache=new Map();
 function remember(cache,key,value,max){if(cache.size>=max)cache.delete(cache.keys().next().value);cache.set(key,value);}
 function settingsFor(input,now){
- const symbol=String(input?.symbol||"").trim().toUpperCase(),years=Number(input?.years??10),step=Number(input?.step??15),minSamples=Number(input?.minSamples??10),maximumSpan=Number(input?.maximumSpan??359),count=Number(input?.count??6),maxHolding=input?.maxHolding==="full"?Infinity:Number(input?.maxHolding??5),topCount=Number(input?.topCount??2);
+ const symbol=String(input?.symbol||"").trim().toUpperCase(),years=Number(input?.years??10),step=Number(input?.step??15),minSamples=Number(input?.minSamples??10),maximumSpan=Number(input?.maximumSpan??359),count=Number(input?.count??6),maxHolding=input?.maxHolding==="full"?Infinity:Number(input?.maxHolding??5),maxProfitHolding=input?.maxProfitHolding==="full"?Infinity:Number(input?.maxProfitHolding??5),topCount=Number(input?.topCount??2);
  const isCSV=input?.source==="csv";
- if(!(isCSV?/^[A-Z0-9@.$/^:_+=#&() -]{1,64}$/.test(symbol)&&/[A-Z0-9]/.test(symbol):/^[A-Z][A-Z0-9.\-]{0,14}$/.test(symbol))||!Number.isInteger(years)||years<1||years>20||![5,10,15,30,45,90].includes(step)||![10,20,30,50].includes(minSamples)||![90,180,270,330,359].includes(maximumSpan)||![3,6,12].includes(count)||!(maxHolding===Infinity||Number.isInteger(maxHolding)&&maxHolding>=1&&maxHolding<=30)||![1,2,3,5].includes(topCount))throw Error("Invalid report settings.");
- return {symbol,years,step,minSamples,maximumSpan,count,maxHolding,topCount,now,isCSV};
+ if(!(isCSV?/^[A-Z0-9@.$/^:_+=#&() -]{1,64}$/.test(symbol)&&/[A-Z0-9]/.test(symbol):/^[A-Z][A-Z0-9.\-]{0,14}$/.test(symbol))||!Number.isInteger(years)||years<1||years>20||![5,10,15,30,45,90].includes(step)||![10,20,30,50].includes(minSamples)||![90,180,270,330,359].includes(maximumSpan)||![3,6,12].includes(count)||!(maxHolding===Infinity||Number.isInteger(maxHolding)&&maxHolding>=1&&maxHolding<=30)||!(maxProfitHolding===Infinity||Number.isInteger(maxProfitHolding)&&maxProfitHolding>=1&&maxProfitHolding<=30)||![1,2,3,5].includes(topCount))throw Error("Invalid report settings.");
+ return {symbol,years,step,minSamples,maximumSpan,count,maxHolding,maxProfitHolding,topCount,now,isCSV};
 }
 function fetchBounded(fn,signal){
  return new Promise((resolve,reject)=>{
@@ -70,7 +70,7 @@ function runWorker(payload,progress,signal){
 async function report(input,{now=new Date(),getCandles=market.candles,onProgress=()=>{},signal}={}){
  const s=settingsFor(input,now),emit=(stage,percent,extra={})=>onProgress({stage,percent,...extra});
  if(signal?.aborted)throw aborted();
- const useCache=!s.isCSV&&getCandles===market.candles,dayKey=lunar.local(+now).date,lastSession=useCache?exchange.schedule(shift(dayKey,-10),dayKey).filter(x=>Date.parse(x.close)<=+now).at(-1)?.date:null,cacheKey=JSON.stringify([VERSION,s.symbol,s.years,s.step,s.minSamples,s.maximumSpan,s.count,s.maxHolding,s.topCount,lastSession,Math.floor(+now/300000)]);
+ const useCache=!s.isCSV&&getCandles===market.candles,dayKey=lunar.local(+now).date,lastSession=useCache?exchange.schedule(shift(dayKey,-10),dayKey).filter(x=>Date.parse(x.close)<=+now).at(-1)?.date:null,cacheKey=JSON.stringify([VERSION,s.symbol,s.years,s.step,s.minSamples,s.maximumSpan,s.count,s.maxHolding,s.maxProfitHolding,s.topCount,lastSession,Math.floor(+now/300000)]);
  if(useCache&&reportCache.has(cacheKey)){emit("Cached report",100,{cached:true});return reportCache.get(cacheKey);}
  if(active)throw busy("Another lunar analysis is running. Please retry shortly.");
  active=true;
@@ -101,7 +101,7 @@ function addSessionIndices(timeline,daily,zone){
  return timeline;
 }
 function calculate(input,s,raw,providerName,progress){
- const {symbol,years,step,minSamples,maximumSpan,count,now,maxHolding,topCount,isCSV}=s;
+ const {symbol,years,step,minSamples,maximumSpan,count,now,maxHolding,maxProfitHolding,topCount,isCSV}=s;
  let info,timeline,meta;
  if(isCSV){
   info=csv.parseUpload(input.csv,input,now);timeline=info.timeline;
@@ -118,23 +118,23 @@ function calculate(input,s,raw,providerName,progress){
  addSessionIndices(timeline,info.daily,info.session==="nyse"?"UTC":info.zone);
  progress({stage:"Prices prepared; calculating true lunar phase boundaries",percent:22});
  const start=Math.min(timeline[0].time-40*day,+now-70*day),end=Math.max(timeline.at(-1).time,+now+400*day);
- const bounds=[],results=[];
- if(info.session==="nyse")info.futureGrid=addSessionIndices(csv.barSchedule(+now-7*day,Math.min(end,Date.parse(exchange.coverage.end+"T00:00:00Z")-day),info.minutes,info.daily).map(time=>({time})),info.daily,"UTC");
+ const bounds=[],results=[],timing=info.daily&&info.session==="nyse"?"session":"prior";
+ if(info.session==="nyse")info.futureGrid=addSessionIndices(csv.barSchedule(+now-70*day,Math.min(end,Date.parse(exchange.coverage.end+"T23:59:59Z")),info.minutes,info.daily).map(time=>({time})),info.daily,"UTC");
  for(const [i,mode] of ["phase","zodiac"].entries()){
   progress({stage:"Calculating "+(mode==="phase"?"true lunar phase":"zodiac")+" boundaries",percent:22+i*27});
   const eventList=csv.cachedEvents(start,end,mode,step);bounds.push(eventList);
   progress({stage:"Ranking "+(mode==="phase"?"true lunar phase":"zodiac")+" trading windows",percent:35+i*27});
-  const mapped=csv.mapCycles(timeline,mode,step,{eventList,timing:"prior"});
-  const r=study(null,mode,step,minSamples,{mapped,maximumSpan,maxHolding,topCount});
+  const mapped=csv.mapCycles(timeline,mode,step,{eventList,timing});
+  const r=study(null,mode,step,minSamples,{mapped,maximumSpan,maxHolding,maxProfitHolding,topCount});
   const future=eventList.filter(e=>e.time>=+now-70*day);
-  for(const w of [...Object.values(r.efficiency).filter(Boolean),...Object.values(r.opportunities).flat()])w.upcoming=csv.upcoming(w,mode,step,now,count,info,future);
+  for(const w of [...Object.values(r.efficiency).filter(Boolean),...Object.values(r.opportunities).flat()]){w.upcoming=csv.upcoming(w,mode,step,now,count,info,future);w.recent=csv.recent(w,step,timeline,eventList,now,timing,mapped.missing);}
   r.futureBoundaries=future.map(({angle,time})=>({angle,time}));results.push(r);
  }
  progress({stage:"Comparing the two cycles on a common holdout",percent:80});
- const comparison=compareCycles(timeline,results,{step,minSamples,maximumSpan,maxHolding,boundaries:bounds,timing:"prior"});
+ const comparison=compareCycles(timeline,results,{step,minSamples,maximumSpan,maxHolding,maxProfitHolding,boundaries:bounds,timing,enforceHolding:true});
  progress({stage:"Preparing charts, trade dates and exports",percent:95});
- const warning="Historical results are not forecasts. Gross returns exclude fees, borrow, slippage and dividends. Prior eligible closes are used consistently; same-close windows cannot be traded. "+(isCSV&&info.session==="observed"?"Observed bars only: gaps over seven days invalidate affected cycles; future trade closes are unverified. ":"")+"Holdout results are separately labeled.";
- return {version:VERSION,symbol,years,...meta,step,minSamples,maximumSpan,count,maxHolding:Number.isFinite(maxHolding)?maxHolding:null,topCount,executionTiming:"Prior eligible close",now:now.toISOString(),position:lunar.position(now),results,comparison,warning};
+ const warning="Historical results are not forecasts. Gross returns exclude fees, borrow, slippage and dividends. Same-close windows cannot be traded. Daily NYSE uses crossing-date close or preceding close on nontrading dates; other imports use prior eligible bars. "+(isCSV&&info.session==="observed"?"Observed bars only: gaps over seven days invalidate affected cycles; future trade closes are unverified. ":"")+"Holdout results are separately labeled.";
+ return {version:VERSION,symbol,years,...meta,step,minSamples,maximumSpan,count,maxHolding:Number.isFinite(maxHolding)?maxHolding:null,maxProfitHolding:Number.isFinite(maxProfitHolding)?maxProfitHolding:null,topCount,executionTiming:timing==="session"?"Trading-date close / prior close on closures":"Prior eligible bar close",now:now.toISOString(),position:lunar.position(now),results,comparison,warning};
 }
 if(!isMainThread&&workerData?.kind==="lunar-report")parentPort.on("message",({id,input,settings,raw,providerName})=>{
  try{parentPort.postMessage({id,result:calculate(input,settings,raw,providerName,progress=>parentPort.postMessage({id,progress}))});}
