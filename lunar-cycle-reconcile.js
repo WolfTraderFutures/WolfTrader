@@ -93,10 +93,10 @@ function compare(timeline,models,boundaries,criterion,timing){
  const pts=series(models,boundaries,timeline[0].time,timeline.at(-1).time,criterion),ok=availability(models,criterion);
  return METHODS.map(method=>({method,...(simulate(timeline,pts,method,ok[method],timing)??{trades:null,totalReturn:null,winRate:null,averageReturn:null,maxDrawdown:null,exposure:null,invalid:null})}));
 }
-function trainModels(timeline,step,minSamples,maximumSpan,bounds,maxHolding,timing){
+function trainModels(timeline,step,minSamples,maximumSpan,bounds,maxHolding,timing,maxProfitHolding=Infinity){
  return ["phase","zodiac"].map((mode,i)=>{
   const res=step;
-  return study(null,mode,res,minSamples,{mapped:csv.mapCycles(timeline,mode,res,{eventList:bounds[i],timing}),maximumSpan,maxHolding,topCount:1,skipValidation:true});
+  return study(null,mode,res,minSamples,{mapped:csv.mapCycles(timeline,mode,res,{eventList:bounds[i],timing}),maximumSpan,maxHolding,maxProfitHolding,topCount:1,skipValidation:true});
  });
 }
 function scheduledWindows(points,now,grid,key){
@@ -123,11 +123,28 @@ function reconcile(timeline,models,{now,count,step,minSamples,maximumSpan,sessio
  }
  return {start:iso(start),end:iso(end),holdoutStart:iso(cut),holdoutBars:holdout.length,chartStart,chartEnd,now:+now,criterion:"probability",byCriterion,warning:"Historical gross returns before costs and slippage; one unlevered position at a time; long/short overlap within either cycle is neutral. Equally weighted detrended shapes are not prices. Holdout uses models fitted only to the first 80% of the same chronological bar grid. Closed-trade drawdown. No guaranteed predictive edge."};
 }
-function compareCycles(timeline,models,{step,minSamples,maximumSpan,boundaries,maxHolding=Infinity,timing="prior"}){
+function compareCycles(timeline,models,{step,minSamples,maximumSpan,boundaries,maxHolding=Infinity,maxProfitHolding=Infinity,timing="prior",enforceHolding=false}){
  if(timeline.length<3)return null;
- const split=Math.floor(timeline.length*.8),history=timeline.slice(0,split),holdout=timeline.slice(split),trained=trainModels(history,step,minSamples,maximumSpan,boundaries,maxHolding,timing);
+ const split=Math.floor(timeline.length*.8),history=timeline.slice(0,split),holdout=timeline.slice(split),trained=trainModels(history,step,minSamples,maximumSpan,boundaries,maxHolding,timing,maxProfitHolding);
  const direct=(bars,ms,criterion)=>["phase","zodiac"].map((mode,i)=>{
   const model=ms[i],events=boundaries[i],sampler=makeSampler(events,model),start=bars[0].time,end=bars.at(-1).time;
+  if(enforceHolding){
+   const l=model?.efficiency?.[criterion+"Long"],r=model?.efficiency?.[criterion+"Short"],delta=[new Int32Array(bars.length),new Int32Array(bars.length)];
+   for(const [d,w] of [l,r].entries())if(w)for(const [a,b] of csv.occurrencePairs(w,events,step)){
+    if(a.time<start||b.time>end)continue;
+    const pair=csv.eligiblePair(w,bars,a,b,timing);if(!pair)continue;
+    delta[d][pair.i]++;delta[d][pair.j]--;
+   }
+   const points=[],active=[0,0];let last;
+   for(let j=0;j<bars.length;j++){
+    active[0]+=delta[0][j];active[1]+=delta[1][j];
+    const state=active[0]&&active[1]?"conflict":active[0]?"long":active[1]?"short":"neutral";
+    if(state!==last||j===bars.length-1)points.push({time:bars[j].time,[mode+"Signal"]:state});
+    last=state;
+   }
+   return {method:mode,...(simulate(bars,points,mode,!!l&&!!r,"next")??{trades:null,totalReturn:null,winRate:null,averageReturn:null,maxDrawdown:null,exposure:null,invalid:null})};
+  }
+
   const knots=[start,...events.filter(e=>e.time>start&&e.time<end).map(e=>e.time),end];
   const points=knots.map(time=>{const a=sampler(time);return {time,[mode+"Signal"]:a?signal(a.angle,model,criterion):null};});
   const available=!!model?.efficiency?.[criterion+"Long"]&&!!model?.efficiency?.[criterion+"Short"];
