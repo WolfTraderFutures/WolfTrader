@@ -193,3 +193,17 @@ test("V1.9 master calendar detects only real interval overlaps and cross-method 
  const rows=display.planningRows([{mode:"phase",efficiency:{profitableLong:w("long","2027-01-04","2027-01-08"),probabilityLong:w("long","2027-01-04","2027-01-06")}},{mode:"zodiac",efficiency:{profitableLong:w("long","2027-01-06","2027-01-09"),probabilityShort:w("short","2027-01-07","2027-01-10")}}]);
  assert.equal(rows.length,4);const main=rows.find(r=>r.mode==="phase"&&r.key==="profitableLong");assert.equal(main.agreements.length,1);assert.equal(main.agreements[0].start,ms("2027-01-06"));assert.equal(main.conflicts[0].start,ms("2027-01-07"));assert.equal(rows.find(r=>r.key==="probabilityLong").agreements.length,0);
 });
+
+test("V1.9.1 seasonal strips use full-history week/date and only the last two completed months of weekday returns",()=>{
+ const {marketSeasonality}=require("./lunar-cycle-service"),ss=exchange.schedule("2025-11-01","2026-12-31");let close=100;
+ const bars=ss.map(v=>({time:ms(v.close),close:close*=v.date>="2026-11-01"?1.01:.99}));
+ const out=marketSeasonality(bars,{session:"nyse",daily:true,zone:"UTC"},new Date("2027-01-01T21:00:00Z"));
+ assert.equal(out.recentStart,"2026-11-01");assert.equal(out.recentEnd,"2027-01-01");
+ for(const [k,v] of Object.entries(out.weekdays)){assert.equal(v.upRate,100);assert.equal(v.samples,ss.filter(x=>x.date>="2026-11-01"&&new Date(x.date+"T00:00Z").getUTCDay()===+k).length);}
+ assert.equal(out.weekly["12-1"].samples,2);assert.equal(out.weekly["12-1"].upRate,50);
+ assert.equal(out.daily["12-15"].samples,2);assert.equal(out.daily["12-15"].upRate,50);
+ assert(!out.sessions.includes("2027-01-01"));assert(out.sessions.includes("2027-01-04"));
+ const missing=bars.map(b=>b.time===ms("2026-12-15T21:00:00Z")?{...b,close:undefined}:b);
+ const gap=marketSeasonality(missing,{session:"nyse",daily:true,zone:"UTC"},new Date("2027-01-01T21:00:00Z"));
+ assert.equal(gap.daily["12-15"].samples,1);assert.equal(gap.weekly["12-3"].samples,1);
+});
