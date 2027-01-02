@@ -22,3 +22,5 @@
 .lc-table tr.lc-next-long td{background:#ace8bd!important;color:#103d25!important;font-weight:700}.lc-table tr.lc-next-long:hover td{background:#c0f5ce!important}.lc-table tr.lc-next-short td{background:#ffc1c7!important;color:#5c1622!important;font-weight:700}.lc-table tr.lc-next-short:hover td{background:#ffd4d8!important}#master-report{margin-top:22px}
 
 .lc-table tr[data-selectable="true"]{cursor:pointer}.lc-table tr[data-selectable="true"]:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}.lc-table tr[data-selectable="true"]:not([aria-current="true"]):hover td{background:var(--hover,rgba(117,157,205,.12))}.lc-direction-long{font-weight:750;color:var(--green,#5bd1a5)}.lc-direction-short{font-weight:750;color:var(--red,#fb8b98)}body.light .lc-direction-long{color:#167247}body.light .lc-direction-short{color:#b23a4b}
+
+.lc-master-trades{max-height:440px;overflow:auto;scroll-padding-top:36px}.lc-master-trades thead th{position:sticky;top:0;z-index:1;background:var(--panel,#15243a)}body.light .lc-master-trades thead th{background:#eef3f8}@media print{.lc-master-trades{max-height:none;overflow:visible}.lc-master-trades thead th{position:static}}
