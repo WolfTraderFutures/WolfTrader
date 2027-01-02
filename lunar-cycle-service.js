@@ -32,7 +32,7 @@ function project(w,mode,now=new Date(),count=6,prepared){
  }
  return out;
 }
-const VERSION="1.9.1",LIMIT=120000;
+const VERSION="1.9.2",LIMIT=120000;
 let active=false,worker=null,sequence=0;
 const priceCache=new Map(),reportCache=new Map();
 function remember(cache,key,value,max){if(cache.size>=max)cache.delete(cache.keys().next().value);cache.set(key,value);}
