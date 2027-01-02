@@ -96,10 +96,15 @@ function draw(c,o,small){const light=printing||document.body.classList.contains(
 }
 function table(parent,headings,rows,highlight,selection){
  const wrap=add(parent,"div","lc-table"),t=add(wrap,"table"),h=add(add(t,"thead"),"tr");headings.forEach(v=>add(h,"th","",v));const body=add(t,"tbody"),trs=[];
- function chooseRow(i){
-  if(!selection||i<0||i>=trs.length)return;
+ function chooseRow(i,notify=true,reveal=false){
+  if(!selection||i< -1||i>=trs.length)return;
   trs.forEach((tr,j)=>{tr.className=j===i?nextRowClass(selection.direction(j)):"";tr.setAttribute("aria-current",j===i?"true":"false");});
-  selection.onSelect?.(i);
+  if(reveal&&i>=0&&wrap.scrollHeight>wrap.clientHeight){
+   const row=trs[i].getBoundingClientRect(),viewport=wrap.getBoundingClientRect(),header=h.getBoundingClientRect().height;
+   if(row.top<viewport.top+header)wrap.scrollTop+=row.top-viewport.top-header;
+   else if(row.bottom>viewport.bottom)wrap.scrollTop+=row.bottom-viewport.bottom;
+  }
+  if(notify&&i>=0)selection.onSelect?.(i);
  }
  rows.forEach((row,i)=>{
   const tr=add(body,"tr");trs.push(tr);
@@ -111,7 +116,7 @@ function table(parent,headings,rows,highlight,selection){
   row.forEach((v,j)=>add(tr,"td",highlight?.(i,j)?"lc-highlight":selection&&j===0?(selection.direction(i)==="long"?"lc-direction-long":"lc-direction-short"):"",String(v??"—")));
  });
  if(selection?.initial>=0&&selection.initial<trs.length){const i=selection.initial;trs[i].className=nextRowClass(selection.direction(i));trs[i].setAttribute("aria-current","true");}
- return {text:[headings,...rows].map(r=>r.join("\t")).join("\n"),rows:[headings,...rows]};
+ return {text:[headings,...rows].map(r=>r.join("\t")).join("\n"),rows:[headings,...rows],wrap,selectRow:(i,reveal=false)=>chooseRow(i,false,reveal)};
 }
 function tableTools(head,t){const actions=add(head,"div","chart-actions");btn(actions,"Copy table",()=>copyText(t.text));}
 function legend(p,items){const box=add(p,"div","lc-legend");items.forEach(([color,label])=>{const s=add(box,"span");const mark=add(s,"i","swatch");mark.style.background=color;s.append(document.createTextNode(label));});}
@@ -346,35 +351,54 @@ function drawMaster(c,rows,month){
 }
 function renderMaster(){
  const root=$("master-report");root.replaceChildren();const all=planningRows(report.results),current=monthKey(Date.parse(report.now));
- const months=[];let cursor=current,last=all.length?monthKey(Math.max(...all.map(r=>r.end))):current;
+ const months=[];let cursor=all.length?[current,monthKey(Math.min(...all.map(r=>r.start)))].sort()[0]:current,last=all.length?monthKey(Math.max(...all.map(r=>r.end))):current;
  while(cursor<=last&&months.length<18){months.push(cursor);const [y,m]=cursor.split("-").map(Number);cursor=new Date(Date.UTC(y,m,1)).toISOString().slice(0,7);}
- if(!months.includes(masterMonth))masterMonth=months[0]||current;
+ if(!months.includes(masterMonth))masterMonth=months.includes(current)?current:months[0]||current;
  const [monthStart,monthEnd]=monthBounds(masterMonth),numDays=monthEnd-monthStart;
  if(!Number.isInteger(masterCursor)||masterCursor<1||masterCursor>numDays)masterCursor=masterMonth===current?+fmt(report.now).slice(8,10):1;
  const a=panel(root,report.symbol+" · Combined Trading Opportunities Calendar","Both cycle methods · four primary historical setups each · planning view only, not a combined strategy.");
  const ctl=add(a.head,"div","chart-actions"),month=add(ctl,"select");month.setAttribute("aria-label","Planning month");for(const m of months){const o=add(month,"option","",m);o.value=m;}month.value=masterMonth;month.onchange=()=>{masterMonth=month.value;masterCursor=null;masterSelection=null;renderMaster();};
- const sel=add(ctl,"select");sel.setAttribute("aria-label","Trade direction");for(const [v,t] of [["all","All trades"],["long","Longs"],["short","Shorts"]]){const o=add(sel,"option","",t);o.value=v;}sel.value=masterFilter;sel.onchange=()=>{masterFilter=sel.value;masterSelection=null;renderMaster();};
- const rows=selectedMasterRows(),c=add(a.p,"canvas","lc-chart");c.width=1600;c.height=report.seasonality?685:535;c.setAttribute("role","img");c.setAttribute("aria-label","Monthly trade opportunities, overlaps, and three historical seasonality strips");masterChart=[c,rows,masterMonth];drawMaster(...masterChart);
+ const sel=add(ctl,"select");sel.setAttribute("aria-label","Trade direction");for(const [v,t] of [["all","All trades"],["long","Longs"],["short","Shorts"]]){const o=add(sel,"option","",t);o.value=v;}sel.value=masterFilter;sel.onchange=()=>{masterFilter=sel.value;masterCursor=null;masterSelection=null;renderMaster();};
+ const rows=selectedMasterRows(),next=rows.findIndex(r=>r.status==="Upcoming"),manual=rows.findIndex(r=>masterRowKey(r)===masterSelection);
+ const entryDay=r=>Math.floor(wallDay(r.start))-monthStart+1,startsHere=r=>entryDay(r)>=1&&entryDay(r)<=numDays;
+ let selectedIndex=manual>=0?manual:masterSelection===""?-1:next;
+ if(selectedIndex>=0&&startsHere(rows[selectedIndex]))masterCursor=entryDay(rows[selectedIndex]);
+ let tradeTable=null;
+ const c=add(a.p,"canvas","lc-chart");c.width=1600;c.height=report.seasonality?685:535;c.setAttribute("role","img");c.setAttribute("aria-label","Monthly trade opportunities, overlaps, and three historical seasonality strips");masterChart=[c,rows,masterMonth];drawMaster(...masterChart);
  const scan=add(a.p,"div","lc-timeline-controls"),readout=add(scan,"div","lc-timeline-readout"),range=add(scan,"input");range.type="range";range.min="1";range.max=String(numDays);range.step="1";range.style.width="100%";range.setAttribute("aria-label","Scan calendar day");
- function updateDay(v){
-  masterCursor=Math.max(1,Math.min(numDays,Math.round(v)));range.value=String(masterCursor);drawMaster(...masterChart);
+ function updateDay(v,fromChart=false){
+  masterCursor=Math.max(1,Math.min(numDays,Math.round(v)));range.value=String(masterCursor);
+  const matches=rows.map((r,i)=>entryDay(r)===masterCursor?i:-1).filter(i=>i>=0);
+  if(fromChart){
+   const chosen=matches.includes(selectedIndex)?selectedIndex:(matches[0]??-1),changed=chosen!==selectedIndex;selectedIndex=chosen;masterSelection=chosen>=0?masterRowKey(rows[chosen]):"";
+   if(changed)tradeTable?.selectRow(chosen,true);
+  }
+  drawMaster(...masterChart);
   const date=new Date((monthStart+masterCursor-1)*86400000),dayISO=date.toISOString().slice(0,10),weekday=new Intl.DateTimeFormat("en-US",{weekday:"long",timeZone:"UTC"}).format(date),season=seasonalRows(masterMonth),stats=season?.days[masterCursor-1];
   readout.replaceChildren();add(readout,"strong","",weekday+" · "+dayISO+(stats?.closed?" · NYSE closed":""));
   const fmtStat=v=>v?pct(v.upRate)+" up (N="+v.samples+")":"Unavailable";
   if(season){const week=season.weeks[Math.floor((masterCursor-1)/7)];add(readout,"span",""," · Week: "+fmtStat(week?.stats)+" · Recent weekday: "+fmtStat(stats?.weekday)+" · Historical date: "+fmtStat(stats?.calendar));}
+  if(selectedIndex>=0){const r=rows[selectedIndex];add(readout,"span",""," · Selected: "+directionLabel(r.direction)+" · "+methodNames[r.mode]+" · "+titles[keys.indexOf(r.key)]+" · Entry "+fmt(new Date(r.start).toISOString()));}
+  else if(!matches.length)add(readout,"span",""," · No trade starts on this date");
+  if(matches.length>1)add(readout,"span",""," · "+matches.length+" entries on this date; click a row to choose");
  }
- range.oninput=()=>updateDay(Number(range.value));
- function fromPointer(e){const r=c.getBoundingClientRect(),px=(e.clientX-r.left)*c.width/r.width;updateDay(1+Math.floor((px-305)/(c.width-42-305)*numDays));}
+ range.oninput=()=>updateDay(Number(range.value),true);
+ function fromPointer(e){const r=c.getBoundingClientRect(),px=(e.clientX-r.left)*c.width/r.width;updateDay(1+Math.floor((px-305)/(c.width-42-305)*numDays),true);}
  c.style.touchAction="none";c.addEventListener("pointerdown",e=>{c.setPointerCapture?.(e.pointerId);fromPointer(e);});c.addEventListener("pointermove",e=>{if(e.buttons===1||c.hasPointerCapture?.(e.pointerId))fromPointer(e);});
  updateDay(masterCursor);
 
  legend(a.p,[["#5bd1a5","Long"],["#fb8b98","Short"],["#67aaf7","Two-method agreement"],["#eeb759","Conflict (takes priority)"],["#216948","Historical up >50%"],["#843a4a","Historical up <50%"],["var(--muted)","50% / no data / closed"]]);
  imageActions(ctl,c,()=>({mode:"combined",title:"Combined Trading Opportunities · "+masterMonth,lines:["Four primary setups per method · "+masterFilter+" · exact overlap dates in table",...(report.seasonality?["Historical week of month / calendar date · full lookback","Recent weekdays: "+report.seasonality.recentStart+" to before "+report.seasonality.recentEnd+" · "+report.seasonality.zone]:[])],legends:[[["green","Long"],["red","Short"],["blue","Agreement"],["amber","Conflict"]]],note:"Historical statistics, not a forecast. Faded bars: unverified schedule."}),()=>report.symbol+"_opportunities_"+masterMonth+".png");
- add(a.p,"p","lc-caption","Drag the gold date cursor or its slider to inspect any numbered calendar day. Gray session columns indicate NYSE closures when known. Click a trade row to highlight it in its direction color; the next-trade status stays marked. Chronological by entry. Conflict = opposing directions at the same time; agreement = both methods share the same direction. Exact intersections are listed, including signals hidden by the direction filter. These are historical setups, not measured joint probabilities. Unverified schedule bars use astronomical crossing times.");
+ add(a.p,"p","lc-caption","Drag the gold date cursor or its slider to inspect any numbered calendar day. Gray session columns indicate NYSE closures when known. Click a trade row to move the cursor to its entry date; dragging the cursor selects the first trade beginning that day (if several start together, click to choose). The next-trade status stays marked. Chronological by entry. Conflict = opposing directions at the same time; agreement = both methods share the same direction. Exact intersections are listed, including signals hidden by the direction filter. These are historical setups, not measured joint probabilities. Unverified schedule bars use astronomical crossing times.");
  if(!rows.length)add(a.p,"p","lc-message","No eligible opportunities in this month and direction.");
  else {
-  const next=rows.findIndex(r=>r.status==="Upcoming"),values=masterRows(rows),manual=rows.findIndex(r=>masterRowKey(r)===masterSelection);if(next>=0)values[next][1]="Upcoming · Next trade";
-  tableTools(a.head,table(a.p,masterColumns,values,(i,j)=>j===9&&rows[i].conflicts.length>0,{initial:manual>=0?manual:next,direction:i=>rows[i].direction,onSelect:i=>{masterSelection=masterRowKey(rows[i]);}}));
+  const values=masterRows(rows);if(next>=0)values[next][1]="Upcoming · Next trade";
+  tradeTable=table(a.p,masterColumns,values,(i,j)=>j===9&&rows[i].conflicts.length>0,{initial:selectedIndex,direction:i=>rows[i].direction,onSelect:i=>{
+   selectedIndex=i;const row=rows[i];masterSelection=masterRowKey(row);const entryMonth=monthKey(row.start);
+   if(entryMonth!==masterMonth&&months.includes(entryMonth)){masterMonth=entryMonth;masterCursor=null;renderMaster();return;}
+   updateDay(entryDay(row));
+  }});
+  tradeTable.wrap.className+=" lc-master-trades";tableTools(a.head,tradeTable);
  }
  renderSeasonalDetails(a.p,masterMonth);
 }
