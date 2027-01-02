@@ -48,6 +48,13 @@ vm.createContext(sandbox);vm.runInContext(fs.readFileSync(path.join(dir,"lunar-c
   const next=inspect(master,e=>e.className==="lc-next-"+direction);assert.equal(next.length,1);
   assert(inspect(next[0],e=>e.textContent==="Upcoming · Next trade").length);
  }
+ const dir=inspect(master,e=>e.tag==="select")[1];dir.value="all";dir.onchange();
+ const tradeRows=inspect(master,e=>e.tag==="tr"&&e.getAttribute("data-selectable")==="true");
+ const longRow=tradeRows.find(e=>e.children[0].textContent==="Long"),shortRow=tradeRows.find(e=>e.children[0].textContent==="Short");
+ assert(longRow&&shortRow);assert.equal(inspect(master,e=>e.tag==="th")[0].textContent,"Direction");assert.equal(inspect(master,e=>e.tag==="th")[1].textContent,"Status");
+ shortRow.events.click();assert.equal(shortRow.className,"lc-next-short");assert.equal(shortRow.getAttribute("aria-current"),"true");assert.equal(longRow.className,"");
+ longRow.events.keydown({key:"Enter",preventDefault(){}});assert.equal(longRow.className,"lc-next-long");assert.equal(shortRow.className,"");assert.equal(inspect(master,e=>e.getAttribute("aria-current")==="true").length,1);assert(inspect(master,e=>e.textContent==="Upcoming · Next trade").length);
+ const setup=inspect(nodes.get("phase-report"),e=>e.className==="lc-setup-detail")[0];const setupRows=inspect(setup,e=>e.tag==="tr"&&e.getAttribute("data-selectable")==="true");assert(setupRows.length>=2);assert.equal(setupRows[0].children[0].textContent,"Long");setupRows[0].events.click();assert.equal(setupRows[0].className,"lc-next-long");assert.equal(setupRows[1].className,"");
  const exported=await lastBlob.text();assert.match(exported,/Combined Trading Opportunities Calendar/);assert.match(exported,/Seasonality date basis/);assert.match(exported,/Historical win rate \(%\)/);assert(!/Lunar Cycle Reconciliation|50\/50 composite/.test(exported));
  const dropdown=inspect(overview,e=>e.tag==="select")[0];dropdown.value="profitable";dropdown.onchange();nodes.get("phase-tab").onclick();assert.equal(nodes.get("phase-report").hidden,false);
  const imgs=inspect(nodes.get("phase-report"),e=>e.tag==="button"&&e.textContent==="PNG");assert.equal(imgs.length,23);
