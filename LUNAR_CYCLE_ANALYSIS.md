@@ -77,3 +77,7 @@ Run `node --test lunar-cycle.test.js lunar-cycle-v11.test.js lunar-engine.test.j
 
 ### V1.9.2 — Selectable trade rows
 - Direction and Status are the leftmost columns in the occurrence and monthly trade tables. The next eligible trade is highlighted by default. Click or keyboard-select any row to move the single highlight to that row, colored by its own long/short direction; scheduled next-trade status stays visible.
+
+### V1.9.3 — Linked date cursor and monthly trades
+- Selecting a monthly trade row moves the gold date cursor to the displayed entry date; if a carried-in trade starts in another month, the view moves to that month.
+- Scrubbing the date cursor selects the first visible trade commencing on that date, retains an already selected trade if multiple commence together, and clears the selection on dates with no entry. The selected table row is brought into view within the table rather than scrolling the page away from the chart.
