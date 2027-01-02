@@ -32,7 +32,7 @@ function project(w,mode,now=new Date(),count=6,prepared){
  }
  return out;
 }
-const VERSION="1.9.3",LIMIT=120000;
+const VERSION="1.9.4",LIMIT=120000;
 let active=false,worker=null,sequence=0;
 const priceCache=new Map(),reportCache=new Map();
 function remember(cache,key,value,max){if(cache.size>=max)cache.delete(cache.keys().next().value);cache.set(key,value);}
@@ -116,15 +116,17 @@ function marketSeasonality(timeline,info,now){
   const start=[first.slice(0,7)+"-01",exchange.coverage.start].sort().at(-1),end=[monthEnd(last),exchange.coverage.end].sort()[0];
   dates=exchange.schedule(start,end).map(v=>({date:v.date,close:closes.get(v.date)?.time===Date.parse(v.close)?closes.get(v.date).close:null}));
  }else dates=[...closes.entries()].filter(([d])=>d<today||info.daily).map(([date,b])=>({date,close:b.close,gap:b.gap}));
- const daily={},weekly={},weekdays={},groups=new Map();
+ const daily={},weekly={},weekdays={},ordinal={},groups=new Map();let ordinalMonth=null,ordinalIndex=0;
  function record(bucket,key,r){(bucket[key]??=[]).push(r);}
  for(let i=0;i<dates.length;i++){
   const v=dates[i],prev=dates[i-1],d=v.date,key=d.slice(0,7)+"-"+(Math.floor((+d.slice(8)-1)/7)+1);
   if(!groups.has(key))groups.set(key,[]);const group=groups.get(key);
+  const ym=d.slice(0,7);if(ym!==ordinalMonth){ordinalMonth=ym;ordinalIndex=0;}ordinalIndex++;
   const valid=prev&&Number.isFinite(prev.close)&&prev.close>0&&Number.isFinite(v.close)&&v.close>0&&d<=today&&!v.gap&&(nyse||Date.parse(d)-Date.parse(prev.date)<=7*day);
   const r=valid?100*(v.close/prev.close-1):null;group.push(r);
   if(r===null)continue;
   record(daily,d.slice(5),r);
+  if(nyse&&ym+"-01">=exchange.coverage.start)record(ordinal,ym.slice(5)+"-"+ordinalIndex,r);
   if(d>=recentStart&&d<recentEnd)record(weekdays,String(new Date(d+"T00:00:00Z").getUTCDay()),r);
  }
  for(const [key,returns] of groups){
@@ -137,7 +139,7 @@ function marketSeasonality(timeline,info,now){
  const summarize=bucket=>Object.fromEntries(Object.entries(bucket).map(([key,values])=>[key,{samples:values.length,upRate:100*values.filter(v=>v>0).length/values.length,averageReturn:values.reduce((a,b)=>a+b,0)/values.length}]));
  const futureEnd=[new Date(+now+420*day).toISOString().slice(0,10),exchange.coverage.end].sort()[0],futureStart=[month+"-01",exchange.coverage.start].sort().at(-1);
  const sessions=nyse&&futureStart<=futureEnd?exchange.schedule(futureStart,futureEnd).map(v=>v.date):null;
- return {zone,session:nyse?"nyse":"observed",recentStart,recentEnd,daily:summarize(daily),weekly:summarize(weekly),weekdays:summarize(weekdays),sessions,calendarStart:futureStart,calendarEnd:futureEnd};
+ return {zone,session:nyse?"nyse":"observed",recentStart,recentEnd,daily:summarize(daily),weekly:summarize(weekly),weekdays:summarize(weekdays),ordinal:nyse?summarize(ordinal):null,sessions,calendarStart:futureStart,calendarEnd:futureEnd};
 }
 function calculate(input,s,raw,providerName,progress){
  const {symbol,years,step,minSamples,maximumSpan,count,now,maxHolding,maxProfitHolding,topCount,isCSV}=s;
@@ -167,7 +169,9 @@ function calculate(input,s,raw,providerName,progress){
   const r=study(null,mode,step,minSamples,{mapped,maximumSpan,maxHolding,maxProfitHolding,topCount});
   const future=eventList.filter(e=>e.time>=+now-70*day);
   for(const w of [...Object.values(r.efficiency).filter(Boolean),...Object.values(r.opportunities).flat()]){w.upcoming=csv.upcoming(w,mode,step,now,count,info,future);w.recent=csv.recent(w,step,timeline,eventList,now,timing,mapped.missing);}
-  r.futureBoundaries=future.map(({angle,time})=>({angle,time}));results.push(r);
+  const recentStarts=Object.values(r.efficiency).filter(Boolean).flatMap(w=>(w.recent||[]).map(o=>Math.min(Date.parse(o.entryUTC),Date.parse(o.entryCloseUTC||o.entryUTC))));
+  const timelineStart=Math.min(+now-70*day,...recentStarts.filter(Number.isFinite));
+  r.futureBoundaries=eventList.filter(e=>e.time>=timelineStart-2*day).map(({angle,time})=>({angle,time}));results.push(r);
  }
  progress({stage:"Comparing the two cycles on a common holdout",percent:80});
  const comparison=compareCycles(timeline,results,{step,minSamples,maximumSpan,maxHolding,maxProfitHolding,boundaries:bounds,timing,enforceHolding:true});

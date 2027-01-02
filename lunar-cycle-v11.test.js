@@ -70,7 +70,8 @@ test("directional trade arrows at peaks and troughs, and wrapped Now marker",()=
    const up=action==="BUY"||action==="COVER";
    assert.equal(g.up,up);
    assert(up?g.tip<g.base&&g.base<g.tail:g.tip>g.base&&g.base>g.tail);
-   assert(Math.min(g.tip,g.tail)>=55&&Math.max(g.tip,g.tail)<=510);
+   assert.equal(g.tip,y+(up?7:-7));
+   assert(Math.min(g.tip,g.tail)>=55-39&&Math.max(g.tip,g.tail)<=510+39);
   }
  }
  assert.equal(display.windowMarker(5,330,60),35);assert.equal(display.windowMarker(330,330,60),0);
@@ -206,4 +207,26 @@ test("V1.9.1 seasonal strips use full-history week/date and only the last two co
  const missing=bars.map(b=>b.time===ms("2026-12-15T21:00:00Z")?{...b,close:undefined}:b);
  const gap=marketSeasonality(missing,{session:"nyse",daily:true,zone:"UTC"},new Date("2027-01-01T21:00:00Z"));
  assert.equal(gap.daily["12-15"].samples,1);assert.equal(gap.weekly["12-3"].samples,1);
+});
+
+test("V1.9.4 NVDA-style historical behavior uses immediate phase slopes and cyclic zodiac context",()=>{
+ const from=values=>values.map((averageReturn,i)=>({angle:i*15,averageReturn}));
+ const phase=display.cycleShape(from([98,80,71,65,40,40,56,50,25,0,8,24,38,53,42,45,69,75,80,87,86,100,94,95,98]));
+ assert.equal(phase.high.angle,315);assert.equal(phase.low.angle,135);
+ assert.deepEqual(phase.phaseDirections.map(x=>[x.before,x.after]),[["rises","falls"],["rises","falls"],["rises","rises"],["rises","rises"]]);
+ const zodiac=display.cycleShape(from([35,61,69,100,85,77,79,48,60,75,50,38,38,35,0,9,11,16,22,32,59,65,70,52,35]));
+ assert.equal(zodiac.high.angle,45);assert.equal(zodiac.low.angle,210);
+ assert.equal(zodiac.secondaryHigh.angle,330);assert.equal(zodiac.secondaryLow.angle,0);
+ assert.deepEqual(zodiac.decline.filter(x=>x.type==="high").map(x=>x.angle),[90,135]);
+ assert.equal(display.cycleShape(from(Array(25).fill(10))),null);
+});
+test("V1.9.4 ordinal seasonality respects NYSE sessions and missing closes",()=>{
+ const {marketSeasonality}=require("./lunar-cycle-service"),ss=exchange.schedule("2025-12-30","2026-02-28");
+ const bars=ss.map((v,i)=>({time:ms(v.close),close:100+i}));const info={session:"nyse",daily:true,zone:"UTC"};
+ const out=marketSeasonality(bars,info,new Date("2027-01-01T21:00:00Z"));
+ assert.equal(out.ordinal["01-1"].samples,1);assert.equal(out.ordinal["01-1"].upRate,100);assert(!out.sessions.includes("2027-01-01"));
+ const missing=bars.map(b=>b.time===ms("2026-01-02T21:00:00Z")?{...b,close:undefined}:b);
+ const gap=marketSeasonality(missing,info,new Date("2027-01-01T21:00:00Z"));
+ assert.equal(gap.ordinal["01-1"],undefined);assert.equal(gap.ordinal["01-2"],undefined);assert.equal(gap.ordinal["01-3"].samples,1);
+ assert.equal(marketSeasonality(bars,{session:"observed",daily:true,zone:"UTC"},new Date("2027-01-01T21:00:00Z")).ordinal,null);
 });

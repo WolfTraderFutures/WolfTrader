@@ -60,6 +60,10 @@ vm.createContext(sandbox);vm.runInContext(fs.readFileSync(path.join(dir,"lunar-c
  const empty=Array.from({length:+scrub.max},(_,i)=>i+1).find(i=>!tradeRows.some(r=>+r.children[2].textContent.slice(8,10)===i));
  if(empty){scrub.value=String(empty);scrub.oninput();assert(!tradeRows.some(r=>r.getAttribute("aria-current")==="true"));assert(inspect(master,e=>/No trade starts on this date/.test(e.textContent||"")).length);}
  const setup=inspect(nodes.get("phase-report"),e=>e.className==="lc-setup-detail")[0];const setupRows=inspect(setup,e=>e.tag==="tr"&&e.getAttribute("data-selectable")==="true");assert(setupRows.length>=2);assert.equal(setupRows[0].children[0].textContent,"Long");setupRows[0].events.click();assert.equal(setupRows[0].className,"lc-next-long");assert.equal(setupRows[1].className,"");
+ const setupReadout=inspect(setup,e=>e.className==="lc-timeline-readout")[0];assert.equal(setupReadout.children[0].textContent,setupRows[0].children[3].textContent);
+ const setupJump=inspect(setup,e=>e.tag==="select")[0];const upcoming=setupJump.options.find(o=>/(BUY|SHORT) \d+ · Upcoming • trade close/.test(o.textContent));assert(upcoming);setupJump.value=upcoming.value;setupJump.onchange();assert.equal(setupRows[0].className,"");assert(setupRows.some(r=>r.attrs["aria-current"]==="true"&&r.children[1].textContent.includes("Upcoming")));
+ const ordinalToggle=inspect(master,e=>e.attrs["aria-label"]==="Trading day of month")[0];assert(ordinalToggle&&!ordinalToggle.checked);ordinalToggle.checked=true;ordinalToggle.onchange();assert(inspect(master,e=>e.tag==="canvas")[0].drawn.some(v=>v.value==="Trading day of month"));
+ nodes.get("csv").onclick();assert.match(await lastBlob.text(),/Trading day ordinal/);
  const exported=await lastBlob.text();assert.match(exported,/Combined Trading Opportunities Calendar/);assert.match(exported,/Seasonality date basis/);assert.match(exported,/Historical win rate \(%\)/);assert(!/Lunar Cycle Reconciliation|50\/50 composite/.test(exported));
  const dropdown=inspect(overview,e=>e.tag==="select")[0];dropdown.value="profitable";dropdown.onchange();nodes.get("phase-tab").onclick();assert.equal(nodes.get("phase-report").hidden,false);
  const imgs=inspect(nodes.get("phase-report"),e=>e.tag==="button"&&e.textContent==="PNG");assert.equal(imgs.length,23);
@@ -74,8 +78,8 @@ vm.createContext(sandbox);vm.runInContext(fs.readFileSync(path.join(dir,"lunar-c
  assert.equal(timelines.length,4);
  for(const tl of timelines){
  const canvas=find(tl,el=>el.tag==="canvas")[0],select=find(tl,el=>el.tag==="select")[0],slider=find(tl,el=>el.type==="range")[0],readout=find(tl,el=>el.className==="lc-timeline-readout")[0];
- assert(canvas.drawn.some(x=>x.value==="NOW"));assert(canvas.drawn.some(x=>/PAST (BUY|SHORT)/.test(x.value)));assert(canvas.drawn.some(x=>/\d+\/\d+ \d+:\d+:\d+ [AP]M/.test(x.value)));
- const jump=select.options.find(o=>/BUY 1|SHORT 1/.test(o.textContent));assert(jump);select.value=jump.value;select.onchange();assert.match(readout.children.at(-1).textContent,/not available without a known session schedule/);
+ assert(canvas.drawn.some(x=>x.value==="NOW"));assert(canvas.drawn.some(x=>/PAST (BUY|SHORT)|(BUY|SHORT) 1/.test(x.value)));assert(canvas.drawn.some(x=>/\d+\/\d+ \d+:\d+:\d+ [AP]M/.test(x.value)));
+ const jump=select.options.find(o=>/(BUY|SHORT) \d+ · Session unverified/.test(o.textContent));assert(jump);select.value=jump.value;select.onchange();assert.match(readout.children.at(-1).textContent,/not available without a known session schedule/);
  const current=select.options.find(o=>o.textContent.startsWith("NOW"));assert(current);select.value=current.value;select.onchange();assert.match(readout.children[0].textContent,/2026-12-31|2026-12-30/);
  slider.value="900";slider.oninput();assert.match(readout.children[0].textContent,/\d{2}:\d{2}/);
  }
