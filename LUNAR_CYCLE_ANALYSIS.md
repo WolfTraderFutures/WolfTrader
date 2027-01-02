@@ -74,3 +74,6 @@ Run `node --test lunar-cycle.test.js lunar-cycle-v11.test.js lunar-engine.test.j
 - Light green/red next-trade highlights match long/short direction.
 - Three aligned seasonality bands: calendar-week blocks (days 1–7, 8–14, etc.), pooled weekday returns for the most recent two completed calendar months, and exact calendar-date returns across the selected historical lookback. Color by strictly positive-return frequency (>50% green; <50% red; 50% neutral), with sample sizes and mean returns. NYSE closures are gray; observed upload schedules are unverified.
 - Each calendar day is numbered; the gold draggable date cursor and accessible range input inspect the date and historical statistics. Historical values are descriptive, not forecasts. NYSE date basis is Eastern Time; observed imports use the source zone.
+
+### V1.9.2 — Selectable trade rows
+- Direction and Status are the leftmost columns in the occurrence and monthly trade tables. The next eligible trade is highlighted by default. Click or keyboard-select any row to move the single highlight to that row, colored by its own long/short direction; scheduled next-trade status stays visible.
